@@ -1,0 +1,52 @@
+# 一次改动值不值得发布，由这里先回答。
+#
+# 与 release.yml 分开：发布要几分钟并产出产物，这些检查只要一两分钟。
+# 平台用 macos-15-intel，和发布构建同一个系统，避免「CI 绿、发布红」。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: cargo check / clippy / test
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: cargo check
+        working-directory: src-tauri
+        run: cargo check --locked
+
+      - name: cargo clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: cargo test
+        working-directory: src-tauri
+        run: cargo test --locked
+
+  frontend:
+    name: 前端语法
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # 前端是无构建的原生 JS，没有「编译」这一步可以跑；语法检查就是它的门禁。
+      - name: node --check
+        run: |
+          node --check web/app.js
+          node --check web/bridge.js

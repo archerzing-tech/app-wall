@@ -1,28 +1,85 @@
+# 发布流水线。
+#
+# 推一个 v* 标签就是一次发布，发布物是 macOS 应用：.app / dmg 在这里构建，
+# 落到 GitHub Release 里，而不是停在某个人的电脑上。
+#
+# 发布一开始是草稿：构建把产物传进草稿，最后一个 job 在产物落地之后才把它转正
+# ——半成品发布永远不会被人看见。这套结构照搬本机 maxrouter 的 release.yml。
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# 也可以在 Actions 页手动触发，给一个已经存在的标签。
 name: Release
 
-# 打一个 v* 标签就发一版；workflow_dispatch 用于不开标签先验一遍流水线。
 on:
   push:
-    tags:
-      - "v*"
+    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: '已存在的标签（如 v0.1.0）'
+        required: true
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
   CARGO_TERM_COLOR: always
 
 jobs:
-  release:
-    name: Build & Release (macOS)
-    # 用 macos-13（Intel）而不是 macos-14：后者在本账户下会被解析成
-    # macos-14-arm64-us-default，托管 runner 不支持，任务 1 秒就被取消。
-    runs-on: macos-13
+  # 草稿在构建之前就建好，后面每一步都是往这个已经存在的 release 里塞东西，
+  # 而不是各自去建一个。
+  create-release:
+    runs-on: ubuntu-latest
+    outputs:
+      releaseId: ${{ steps.release.outputs.id }}
     steps:
       - uses: actions/checkout@v4
 
-      # 用仓库里的 Cargo.lock 固定依赖，避免某天上游发版把构建打挂。
+      - name: Create the draft release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags origin "refs/tags/${TAG}:refs/tags/${TAG}" 2>/dev/null || true
+          git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null \
+            || { echo "标签 ${TAG} 不存在" >&2; exit 1; }
+          # 查不到时 gh 会把错误对象的 JSON 也打出来，所以只认纯数字。
+          id=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.id' 2>/dev/null) || true
+          case "${id:-}" in '' | *[!0-9]*) id='' ;; esac
+          if [ -z "$id" ]; then
+            # 草稿不会出现在按标签的查询里，所以把草稿也逐个比一遍：
+            # 重跑必须复用同一个 release，而不是给同一个标签建第二个。
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+              --jq ".[] | select(.tag_name == \"${TAG}\") | .id" \
+              | head -n 1)
+            case "${id:-}" in '' | *[!0-9]*) id='' ;; esac
+          fi
+          if [ -z "$id" ]; then
+            id=$(gh api "repos/${GITHUB_REPOSITORY}/releases" \
+              -f tag_name="${TAG}" -f name="应用墙 ${TAG}" \
+              -F draft=true -F generate_release_notes=true --jq '.id')
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  # 构建与质量门禁在同一个 job 里：产物是用通过门禁的那棵树做出来的。
+  #
+  # 用 macos-15-intel 而不是 macos-14 / macos-13，这是实测结论：
+  # macos-14 在本账户下被判成 macos-14-arm64-us-default，不支持的配置，秒取消；
+  # macos-13 已退役，任务永远停在 queued。macos-15-intel 是 x86_64 / macOS 15。
+  build-macos:
+    runs-on: macos-15-intel
+    needs: create-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -43,52 +100,83 @@ jobs:
         working-directory: src-tauri
         run: cargo test --locked
 
-      - name: Frontend syntax check
+      - name: 前端语法检查
         run: |
           node --check web/app.js
           node --check web/bridge.js
 
+      # CLI 是构建输入，每次从零编译要七八分钟，所以按版本号缓存住。
+      # cargo install 装出来的是 cargo-tauri，缓存整个 bin 目录才找得到它。
+      - name: Cache tauri-cli
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin
+          key: tauri-cli-2-${{ runner.os }}-${{ runner.arch }}
+
       - name: Install tauri-cli
         run: |
-          # 装 2.x 的 CLI；与 Cargo.toml 里的 tauri 2 主版本对齐。
-          cargo install tauri-cli --version "^2" --locked
+          if [ ! -x "$HOME/.cargo/bin/cargo-tauri" ]; then
+            cargo install tauri-cli --version "^2"
+          fi
+          cargo tauri --version
 
-      - name: Build app bundle
+      - name: Build the app bundle
         working-directory: src-tauri
         run: cargo tauri build --bundles app,dmg
 
       - name: Package artifacts
-        id: pack
         run: |
           set -euo pipefail
           APP="src-tauri/target/release/bundle/macos/应用墙.app"
-          test -d "$APP" || { echo "没有产出 .app：$APP"; exit 1; }
+          # 一次什么也没产出的构建是失败的构建：说在这里，而不是给一个绿灯
+          # 的空发布。
+          test -d "$APP" || { echo "没有产出 .app：$APP" >&2; exit 1; }
           mkdir -p dist
-          # dmg 已经在 bundle/dmg 下，这里只补一个 zip（保留 .app 的可执行权限与符号链接）。
-          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/应用墙_${GITHUB_REF_NAME}.zip"
-          cp src-tauri/target/release/bundle/dmg/*.dmg dist/ 2>/dev/null || true
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/应用墙_${TAG}_x64.zip"
+          find src-tauri/target/release/bundle/dmg -name '*.dmg' -exec cp {} dist/ \;
           ls -lh dist
-          echo "files<<EOF" >> "$GITHUB_OUTPUT"
-          ls dist >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
 
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-wall-macos
-          path: dist/*
-          if-no-files-found: error
+      # 走 release 的 id 而不是标签查询（草稿查不到），走 uploads 域名
+      # （api 域名对同一路径回 404）。同名资产先删后传，重跑才不会 422。
+      - name: Upload the artifacts to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.create-release.outputs.releaseId }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(dist/*)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "没有可上传的产物" >&2
+            exit 1
+          fi
+          for file in "${files[@]}"; do
+            name=$(basename "$file")
+            gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets" \
+              --jq '.[] | select(.name == "'"${name}"'") | .id' \
+              | while read -r asset; do
+                  gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${asset}"
+                done
+            gh api "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${name}" \
+              --header "Content-Type: application/octet-stream" \
+              --input "$file" >/dev/null
+            echo "uploaded ${name}"
+          done
 
-      # 只有打标签时才建 Release；手动触发只跑构建，产物留在 Actions 里。
-      - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          name: 应用墙 ${{ github.ref_name }}
-          generate_release_notes: true
-          files: dist/*
-          body: |
-            macOS 安装包（未公证，首次打开请右键 → 打开）。
-
-            - `应用墙_${{ github.ref_name }}.dmg`：推荐，拖进「应用程序」
-            - `应用墙_${{ github.ref_name }}.zip`：解压即用的 .app
+  # 构建落地了，草稿转正。
+  publish-release:
+    runs-on: ubuntu-latest
+    needs: [create-release, build-macos]
+    if: >-
+      always() &&
+      needs.create-release.result == 'success' &&
+      needs.build-macos.result == 'success'
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.create-release.outputs.releaseId }}
+        run: |
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
+            -F draft=false -F make_latest="true" >/dev/null
+          echo "已发布：https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
