@@ -1,5 +1,8 @@
 # 应用墙 · App Wall
 
+[![CI](https://github.com/archerzing-tech/app-wall/actions/workflows/ci.yml/badge.svg)](https://github.com/archerzing-tech/app-wall/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/archerzing-tech/app-wall)](https://github.com/archerzing-tech/app-wall/releases/latest)
+
 > 装过的应用，过一段时间就忘了是干什么的。
 > 每张卡片上永远有一句人话的用途说明和安装位置；应用可以自由组合成自己的「空间」；整个文件夹一次扫描导入。
 
@@ -134,10 +137,26 @@ web/
 
 ## 发布流水线
 
-`.github/workflows/release.yml`：
+两个工作流分工：`ci.yml` 回答「这棵树值不值得发布」，`release.yml` 负责把发布做出来。
 
-- push `v*` 标签 → 在 `macos-14` 上 `cargo test` → `tauri build` → 把 `.app` 打成 zip 和 dmg → 创建 GitHub Release 并上传产物。
-- 手动 `workflow_dispatch` 可以在不开标签的情况下先跑一次验证。
+```bash
+git tag v0.1.1 && git push origin v0.1.1      # 推标签即发布
+gh workflow run release.yml -f tag=v0.1.1     # 或对已存在的标签手动重跑
+```
+
+`release.yml` 三个阶段，半成品不会被人看见：
+
+1. `create-release` —— 先建一条**草稿**。重跑会复用同一个草稿，不会给同一个标签建第二个。
+2. `build-macos` —— 在 `macos-15-intel` 上依次过 `cargo check` / `clippy -D warnings` / `test`，
+   然后 `cargo tauri build --bundles app,dmg`，把 dmg 与 `.app` 的 zip 传进草稿。
+   一次什么都没产出的构建算失败，而不是给一个绿灯的空发布。
+3. `publish-release` —— 构建落地后才把草稿转正。
+
+`ci.yml` 在每次 push 与 PR 上跑同一套门禁（`macos-15-intel`，与发布同一系统，避免「CI 绿、发布红」），
+外加一个 ubuntu job 做前端 `node --check`。
+
+> runner 为什么是 `macos-15-intel`：`macos-14` 在本账户下被判成不支持的 arm64 配置、秒取消，
+> `macos-13` 已退役、任务永远停在 queued。这两条是实测结论，不是猜的。
 
 ## 已知限制
 
