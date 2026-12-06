@@ -1,0 +1,92 @@
+name: Release
+
+# 打一个 v* 标签就发一版；workflow_dispatch 用于不开标签先验一遍流水线。
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    name: Build & Release (macOS)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      # 用仓库里的 Cargo.lock 固定依赖，避免某天上游发版把构建打挂。
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: cargo check
+        working-directory: src-tauri
+        run: cargo check --locked
+
+      - name: cargo clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: cargo test
+        working-directory: src-tauri
+        run: cargo test --locked
+
+      - name: Frontend syntax check
+        run: |
+          node --check web/app.js
+          node --check web/bridge.js
+
+      - name: Install tauri-cli
+        run: |
+          # 装 2.x 的 CLI；与 Cargo.toml 里的 tauri 2 主版本对齐。
+          cargo install tauri-cli --version "^2" --locked
+
+      - name: Build app bundle
+        working-directory: src-tauri
+        run: cargo tauri build --bundles app,dmg
+
+      - name: Package artifacts
+        id: pack
+        run: |
+          set -euo pipefail
+          APP="src-tauri/target/release/bundle/macos/应用墙.app"
+          test -d "$APP" || { echo "没有产出 .app：$APP"; exit 1; }
+          mkdir -p dist
+          # dmg 已经在 bundle/dmg 下，这里只补一个 zip（保留 .app 的可执行权限与符号链接）。
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/应用墙_${GITHUB_REF_NAME}.zip"
+          cp src-tauri/target/release/bundle/dmg/*.dmg dist/ 2>/dev/null || true
+          ls -lh dist
+          echo "files<<EOF" >> "$GITHUB_OUTPUT"
+          ls dist >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-wall-macos
+          path: dist/*
+          if-no-files-found: error
+
+      # 只有打标签时才建 Release；手动触发只跑构建，产物留在 Actions 里。
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: 应用墙 ${{ github.ref_name }}
+          generate_release_notes: true
+          files: dist/*
+          body: |
+            macOS 安装包（未公证，首次打开请右键 → 打开）。
+
+            - `应用墙_${{ github.ref_name }}.dmg`：推荐，拖进「应用程序」
+            - `应用墙_${{ github.ref_name }}.zip`：解压即用的 .app

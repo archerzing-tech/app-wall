@@ -1,0 +1,14 @@
+# Rust
+target/
+src-tauri/target/
+*.rs.bk
+
+# Tauri 生成物（tauri CLI / tauri-build 每次构建会重建）
+src-tauri/gen/
+
+# macOS
+.DS_Store
+
+# 探针与本地截图产物
+*.tmp
+probe-dom.json

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>应用墙</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<!--
+  动态 DOM 契约 —— app.js 只能产下面这些类名，styles.css 只给这些类名写样式。
+  新增类名前，两边都得改，不要各造一套。
+
+  左栏 item:      .side-item / .dot / .side-label / .side-count / 选中 .is-active / 智能分组加 .smart
+  网格卡片:        .card[data-id] / .badge / .edit-btn / .del-btn /
+                  .card-icon > img|.emoji / .card-name / .card-desc(.is-empty) / .card-path
+  行内编辑:        .desc-edit / .desc-input / .desc-meta / .desc-count / .desc-hint
+  列表行:          .row[data-id] / .row-icon / .row-main / .row-name / .row-desc / .row-path /
+                  .row-used(.is-fresh|.is-warm|.is-cold)
+  容器状态:        #grid.grid / #grid.is-list / #grid.is-organize / .is-dragging / .drop-target
+  右键菜单:        .ctx / .ctx-item(.is-on|.danger|.has-sub) / .ctx-arrow / .ctx-sub
+  弹层:            .modal-backdrop / .modal(.wide) / .modal-head / .modal-body / .modal-foot / .modal-x
+  扫描面板:        .scan-form / .input / .scan-list / .scan-row(.is-known) / .scan-check / .scan-icon /
+                  .scan-main / .scan-name / .scan-path / .scan-size / .scan-known / .scan-summary
+  详情弹层:        .detail-head / .detail-icon / .detail-meta / .detail-facts / .detail-desc
+  提示:            #toast(.is-error) / #empty / #dropOverlay
+  按钮:            .btn / .btn.primary / .btn.ghost / .btn.dashed / .btn.danger / .btn[disabled]
+-->
+<div id="shell" class="shell">
+  <header class="titlebar" data-tauri-drag-region>
+    <div class="titlebar-left" data-tauri-drag-region>
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-title">应用墙</span>
+      <span class="brand-sep">·</span>
+      <span id="crumb" class="crumb">我的空间</span>
+    </div>
+    <div class="titlebar-actions">
+      <button id="btnScan" class="btn ghost"><span aria-hidden="true">📁</span> 扫描文件夹</button>
+      <button id="btnOrganize" class="btn ghost"><span id="organizeIcon" aria-hidden="true">✎</span> <span id="organizeLabel">整理</span></button>
+      <button id="btnTheme" class="btn ghost icon-btn" title="切换主题" aria-label="切换主题">🌙</button>
+      <button id="btnSettings" class="btn ghost icon-btn" title="设置" aria-label="设置">
+        <!-- 用内联 SVG 而不是 ⚙ 字符：文字字形只有 ~0.6em 的视觉尺寸，摆在满格的 emoji 旁边会显得小一号。 -->
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.1"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"></path>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="body">
+    <aside class="sidebar">
+      <div class="side-brand">
+        <span class="brand-mark big" aria-hidden="true"></span>
+        <div class="side-brand-text">
+          <strong>应用墙</strong>
+          <span id="sideBrandSub">记得每个应用是干什么的</span>
+        </div>
+      </div>
+
+      <section class="side-group">
+        <div class="side-head">
+          <span>空间</span>
+          <button id="btnNewSpace" class="mini-btn" title="新建空间" aria-label="新建空间">＋</button>
+        </div>
+        <nav id="spaceList" class="side-list"></nav>
+      </section>
+
+      <section class="side-group">
+        <div class="side-head"><span>智能分组</span></div>
+        <nav id="smartList" class="side-list"></nav>
+      </section>
+
+      <div class="side-foot">
+        <button id="btnScanSide" class="btn dashed block">＋ 扫描文件夹导入</button>
+        <div id="sideStats" class="side-stats">共 0 个应用 · 占用 —</div>
+      </div>
+    </aside>
+
+    <main id="main" class="main">
+      <div class="toolbar">
+        <div class="search-wrap">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input id="search" type="search" placeholder="搜索应用、用途或路径…" autocomplete="off" spellcheck="false" aria-label="搜索应用">
+          <kbd id="searchKbd" class="search-kbd">⌘K</kbd>
+        </div>
+        <div class="view-toggle" role="group" aria-label="视图切换">
+          <button id="btnGrid" class="seg is-active" aria-pressed="true">网格</button>
+          <button id="btnList" class="seg" aria-pressed="false">列表</button>
+        </div>
+      </div>
+
+      <div class="main-head">
+        <div class="main-title">
+          <h1 id="viewTitle">全部应用</h1>
+          <span id="viewCount" class="view-count">0 个应用</span>
+        </div>
+        <div id="mainHint" class="main-hint">拖拽排序 · 右键更多操作</div>
+      </div>
+
+      <section id="scroll" class="scroll">
+        <div id="grid" class="grid" aria-live="polite"></div>
+        <div id="empty" class="empty" hidden>
+          <div class="empty-icon" aria-hidden="true">▦</div>
+          <h2 id="emptyTitle">墙上还什么都没有</h2>
+          <p id="emptyText">扫描一个文件夹，把装过的应用摆上来。</p>
+        </div>
+      </section>
+
+      <div id="dropOverlay" class="drop-overlay" hidden>
+        <div class="drop-card">
+          <div class="drop-icon" aria-hidden="true">⤓</div>
+          <strong>松手即可加入应用墙</strong>
+          <span>应用或整个文件夹都行</span>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <footer class="statusbar">
+    <span id="statusLeft">拖入应用或文件夹即可添加 · 单击卡片查看详情</span>
+    <span id="statusRight">已选全部 0 个</span>
+  </footer>
+</div>
+
+<div id="modalRoot"></div>
+<div id="menuRoot"></div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="bridge.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
