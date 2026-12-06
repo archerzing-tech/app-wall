@@ -16,7 +16,9 @@ env:
 jobs:
   release:
     name: Build & Release (macOS)
-    runs-on: macos-14
+    # 用 macos-13（Intel）而不是 macos-14：后者在本账户下会被解析成
+    # macos-14-arm64-us-default，托管 runner 不支持，任务 1 秒就被取消。
+    runs-on: macos-13
     steps:
       - uses: actions/checkout@v4
 
