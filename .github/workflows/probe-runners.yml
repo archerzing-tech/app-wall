@@ -1,0 +1,27 @@
+# 一次性探针：确认本账户实际能起哪些 macOS 托管 runner 标签。
+# 每个标签一个 job，谁被拒（"configuration is not supported"）谁排队，一眼可见。
+name: macos-runner-probe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe-macos-15-intel:
+    runs-on: macos-15-intel
+    steps:
+      - run: uname -m; sw_vers
+
+  probe-macos-15:
+    runs-on: macos-15
+    steps:
+      - run: uname -m; sw_vers
+
+  probe-macos-14:
+    runs-on: macos-14
+    steps:
+      - run: uname -m; sw_vers
+
+  probe-macos-13:
+    runs-on: macos-13
+    steps:
+      - run: uname -m; sw_vers
