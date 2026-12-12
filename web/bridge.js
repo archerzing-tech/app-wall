@@ -185,6 +185,29 @@
       return null;
     },
 
+    /// 吸顶状态。浏览器预览没有原生窗口，一律返回关闭。
+    async snapState() {
+      if (hasTauri) return invoke("snap_state");
+      return { enabled: false, hidden: false };
+    },
+
+    async setSnapEnabled(enabled) {
+      if (hasTauri) return invoke("set_snap_enabled", { enabled });
+      return { enabled: false, hidden: false };
+    },
+
+    /// 鼠标进入顶部触发条；返回是否真的展开了。
+    async snapReveal() {
+      if (hasTauri) return invoke("snap_reveal");
+      return false;
+    },
+
+    /// 展开后鼠标离开窗口；返回是否真的收起了。
+    async snapHide() {
+      if (hasTauri) return invoke("snap_hide");
+      return false;
+    },
+
     /// 原生拖放事件（Tauri 2：onDragDropEvent 拿到真实路径；浏览器拿不到路径，
     /// 所以只用它做视觉反馈，真正的导入走 dataTransfer 的 name 提示）。
     onDragDrop(handlers) {

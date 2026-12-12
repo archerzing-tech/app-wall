@@ -6,12 +6,15 @@
 pub mod icons;
 pub mod model;
 pub mod scan;
+pub mod snap;
 pub mod store;
 pub mod sys;
 
 use model::{App, Wall};
 use scan::ScanHit;
 use serde::Serialize;
+use snap::{set_snap_enabled, snap_hide, snap_reveal, snap_state};
+use std::sync::Mutex;
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
 
@@ -352,6 +355,10 @@ pub fn run() {
             launch_app,
             reveal_app,
             import_apps,
+            snap_state,
+            set_snap_enabled,
+            snap_reveal,
+            snap_hide,
             probe_report,
             probe_dom,
         ]);
@@ -365,6 +372,10 @@ pub fn run() {
                 }
                 let _ = window.show();
             }
+            // 吸顶：开关持久化在 settings.json，watcher 负责拖到顶部时自动收起。
+            let snap_enabled = store::load_settings(app.handle()).snap_to_top;
+            app.manage(Mutex::new(snap::SnapState::new(snap_enabled)));
+            snap::start_watcher(app.handle().clone());
             if std::env::var("APPWALL_PROBE").is_ok() {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {

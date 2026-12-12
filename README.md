@@ -52,6 +52,7 @@ macOS 桌面应用 · Tauri 2（Rust 外壳）+ 原生 JS 前端（无框架、�
 - **整理模式**：卡片轻微摇摆，右上角出现删除按钮；此模式下的删除是「从空间移除」，不是卸载。
 - **详情弹层**：查看安装位置与可执行文件路径，一键打开应用 / 在访达中显示。
 - **深浅双主题**，跟随系统。
+- **吸顶隐藏**：窗口拖到屏幕顶部附近就自动收起，只在屏幕顶端留一条细边；鼠标移到顶部即展开，移开后再收起。设置里可关闭（偏好存在 `settings.json`）。
 
 ## 安装
 
@@ -119,12 +120,13 @@ cat ~/Library/Application\ Support/com.appwall.wall2/probe-dom.json
 
 ```
 src-tauri/src/
-  lib.rs     命令层：load/save/scan/import/launch/reveal + 探针
+  lib.rs     命令层：load/save/scan/import/launch/reveal + 吸顶命令 + 探针
   model.rs   App / Space / Wall，及落盘前的 normalize（不变量都在这）
   scan.rs    目录扫描、分类猜测、大小统计
   icons.rs   .app 图标提取（sips 转 PNG → DataURL，按路径散列缓存）
   sys.rs     启动应用、访达显示、Spotlight 最近使用时间
-  store.rs   apps.json 原子写入（临时文件 + fsync + rename）
+  snap.rs    吸顶：位置轮询、收起/展开的几何判定与命令
+  store.rs   apps.json / settings.json 原子写入（临时文件 + fsync + rename）
 web/
   index.html 静态骨架 + 动态 DOM 类名契约（写在文件顶部注释里）
   bridge.js  Tauri 命令 ↔ 浏览器预览降级层
@@ -132,8 +134,8 @@ web/
   styles.css 深/浅双主题，颜色全走 CSS 变量
 ```
 
-数据文件：`~/Library/Application Support/com.appwall.wall2/apps.json`，App 的 `id` 是安装路径的 FNV-1a 散列，
-所以删除、排序都不会错位。
+数据文件：`~/Library/Application Support/com.appwall.wall2/apps.json`（墙）与同目录的 `settings.json`（偏好），
+App 的 `id` 是安装路径的 FNV-1a 散列，所以删除、排序都不会错位。
 
 ## 发布流水线
 
