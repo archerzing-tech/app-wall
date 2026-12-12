@@ -23,7 +23,8 @@
   // ---------- 状态 ----------
   const state = {
     wall: null, currentSpaceId: ALL, smartFilter: null, query: "",
-    view: "grid", organize: false, firstRun: false
+    view: "grid", organize: false, firstRun: false,
+    snapEnabled: false, snapEngaged: false
   };
   let dragId = null;      // 正在拖的卡片 id
   let justDragged = false; // 刚结束拖拽，吞掉随之而来的 click
@@ -34,6 +35,9 @@
   let dragDepth = 0;      // 浏览器预览的 HTML5 拖拽进出计数，防子元素抖动
   let frame = 0;          // rAF 合并重绘
   let toastTimer = 0;
+  let snapHideTimer = 0;  // 鼠标离开后延迟收起，防止划过就抖
+  let snapRevealLocked = false; // 收起后先等鼠标真的离开触发边，防止悬停顶部时反复展开/收起
+  let snapMovedInside = false;  // 展开后鼠标是否真的进过窗口：没进过才需要在收起后上锁
   const dom = {};
   function cacheDom() {
     ["grid", "empty", "emptyTitle", "emptyText", "scroll", "search", "searchKbd", "btnGrid", "btnList",
@@ -348,6 +352,14 @@
       btn.classList.toggle("is-active", on);
       btn.setAttribute("aria-pressed", on ? "true" : "false");
     });
+  }
+  function syncSnapToggle() {
+    if (!modalEl) return;
+    const btn = modalEl.querySelector("[data-snap-toggle]");
+    if (!btn) return;
+    btn.textContent = state.snapEnabled ? "开启" : "关闭";
+    btn.classList.toggle("is-active", state.snapEnabled);
+    btn.setAttribute("aria-pressed", state.snapEnabled ? "true" : "false");
   }
   function setTheme(theme) {
     if (!state.wall) return;
@@ -935,11 +947,19 @@
       '<div class="view-toggle" role="group" aria-label="主题选择">' +
       '<button type="button" class="seg" data-theme-pick="dark">深色</button>' +
       '<button type="button" class="seg" data-theme-pick="light">浅色</button>' +
-      '<button type="button" class="seg" data-theme-pick="system">跟随系统</button></div></div></div>' +
+      '<button type="button" class="seg" data-theme-pick="system">跟随系统</button></div></div>' +
+      // 浏览器预览没有真实窗口，这个开关对预览没意义，直接不显示。
+      (window.bridge && window.bridge.isTauri ?
+        '<div style="display:flex;gap:12px;align-items:center;margin-top:12px">' +
+        '<span style="font-size:12px;opacity:.65">吸顶隐藏</span>' +
+        '<button type="button" class="seg" data-snap-toggle></button>' +
+        '<span style="font-size:11px;opacity:.55">拖到屏幕顶部自动收起，鼠标靠近再出现</span></div>' : '') +
+      '</div>' +
       '<div class="modal-foot"><button type="button" class="btn danger" data-act="clear">清空墙面</button>' +
       '<button type="button" class="btn ghost" data-act="close">关闭</button></div></div>');
     wireClose(el);
     syncThemePicks();
+    syncSnapToggle();
     const pathEl = el.querySelector("#setDataPath");
     if (!window.bridge || !window.bridge.isTauri) {
       pathEl.textContent = "浏览器预览：localStorage";
@@ -953,6 +973,23 @@
     }
     const clearBtn = el.querySelector('[data-act="clear"]');
     el.addEventListener("click", (e) => {
+      const snapToggle = e.target.closest("[data-snap-toggle]");
+      if (snapToggle) {
+        const next = !state.snapEnabled;
+        Promise.resolve(window.bridge.setSnapEnabled(next))
+          .then((status) => {
+            state.snapEnabled = Boolean(status && status.enabled);
+            if (!state.snapEnabled) {
+              state.snapEngaged = false;
+              snapRevealLocked = false;
+              snapMovedInside = false;
+              if (snapHideTimer) { window.clearTimeout(snapHideTimer); snapHideTimer = 0; }
+            }
+            syncSnapToggle();
+          })
+          .catch((err) => toast(errText(err), true));
+        return;
+      }
       const pick = e.target.closest("[data-theme-pick]");
       if (pick) { setTheme(pick.getAttribute("data-theme-pick")); return; }
       const btn = e.target.closest("[data-act]");
@@ -1164,6 +1201,46 @@
     }
   }
 
+  // ---------- 吸顶 ----------
+  // 窗口被 Rust 收进顶部后只剩一条触发边：鼠标进入展开，离开再收起。
+  // snapEngaged 只在真正展开过之后才置位，普通窗口的鼠标进出不会误触发。
+  function scheduleSnapHide() {
+    if (snapHideTimer) window.clearTimeout(snapHideTimer);
+    snapHideTimer = window.setTimeout(() => {
+      snapHideTimer = 0;
+      if (!state.snapEngaged) return;
+      state.snapEngaged = false;
+      // 只有鼠标从没进过展开后的窗口时才上锁：那种情况下收起后它仍压在触发边上，
+      // 立刻再来一次 mouseenter 会陷入「展开→离开→收起→进入→展开」的抖动。
+      // 真正进过窗口再离开的，收起后鼠标已在窗口外，不能上锁，否则下次靠近就打不开。
+      snapRevealLocked = !snapMovedInside;
+      Promise.resolve(window.bridge.snapHide())
+        .then((hidden) => { if (!hidden) { snapRevealLocked = false; state.snapEngaged = true; } })
+        .catch(() => { snapRevealLocked = false; state.snapEngaged = true; });
+    }, 420);
+  }
+  function bindSnap() {
+    if (!window.bridge || !window.bridge.isTauri) return;
+    const root = document.documentElement;
+    root.addEventListener("mouseenter", () => {
+      if (snapHideTimer) { window.clearTimeout(snapHideTimer); snapHideTimer = 0; }
+      if (snapRevealLocked) return;
+      Promise.resolve(window.bridge.snapReveal())
+        .then((revealed) => {
+          if (revealed) { state.snapEngaged = true; snapMovedInside = false; }
+        })
+        .catch(() => {});
+    });
+    root.addEventListener("mousemove", () => {
+      if (state.snapEngaged) snapMovedInside = true;
+    });
+    root.addEventListener("mouseleave", () => {
+      // 收起后鼠标终于离开那条细边，才解锁下一次「靠近展开」。
+      if (snapRevealLocked) { snapRevealLocked = false; return; }
+      if (state.snapEnabled && state.snapEngaged) scheduleSnapHide();
+    });
+  }
+
   // ---------- 启动 ----------
   async function boot() {
     if (!window.bridge) { toast("桥接脚本没加载，界面用不了", true); return; }
@@ -1171,6 +1248,15 @@
       let view = null;
       try { view = localStorage.getItem(VIEW_KEY); } catch (err) { view = null; }
       if (view === "list" || view === "grid") state.view = view;
+      // 吸顶开关是偏好，读失败就按关闭处理，别把整块界面带崩。
+      if (window.bridge.isTauri) {
+        try {
+          const snap = await window.bridge.snapState();
+          state.snapEnabled = Boolean(snap && snap.enabled);
+        } catch (err) {
+          state.snapEnabled = false;
+        }
+      }
       const result = await window.bridge.loadWall();
       state.wall = normalizeWall(result && result.wall);
       state.firstRun = Boolean(result && result.firstRun);
@@ -1195,6 +1281,7 @@
     bindSidebar();
     bindGrid();
     bindGlobalKeys();
+    bindSnap();
     bindDrop();
     applyTheme();
     boot();
