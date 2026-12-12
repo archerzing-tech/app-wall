@@ -6,6 +6,7 @@
 //! 原子重命名保证崩溃 / 断电时不会留下半个 JSON 把用户数据整个吃掉。
 
 use crate::model::Wall;
+use crate::kind::AppKindFilter;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
@@ -25,17 +26,31 @@ pub fn icon_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(data_dir(app)?.join("icons"))
 }
 
-/// 偏好设置（吸顶开关）：不是用户数据，读坏了回默认值，不能让它把应用卡死。
+/// 偏好设置（吸顶开关 + 显示过滤）：不是用户数据，读坏了回默认值，不能让它把应用卡死。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub snap_to_top: bool,
+    /// 老 settings.json 没有这个字段时按 all 处理。
+    #[serde(default)]
+    pub app_kind_filter: AppKindFilter,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { snap_to_top: true }
+        Self { snap_to_top: true, app_kind_filter: AppKindFilter::All }
     }
+}
+
+/// 读-改-写：两个设置项各改各的，不能互相把对方覆盖回默认值。
+pub fn update_settings<F>(app: &AppHandle, mutate: F) -> Result<Settings, String>
+where
+    F: FnOnce(&mut Settings),
+{
+    let mut settings = load_settings(app);
+    mutate(&mut settings);
+    save_settings(app, &settings)?;
+    Ok(settings)
 }
 
 pub fn settings_file(app: &AppHandle) -> Result<PathBuf, String> {
@@ -139,11 +154,22 @@ mod tests {
     fn settings_default_and_round_trip() {
         let dir = std::env::temp_dir().join(format!("wall2-settings-{}", std::process::id()));
         let file = dir.join("settings.json");
-        write_json_atomic(&file, &Settings { snap_to_top: false }).unwrap();
+        write_json_atomic(&file, &Settings {
+            snap_to_top: false,
+            app_kind_filter: AppKindFilter::Cli,
+        }).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         let parsed: Settings = serde_json::from_str(&text).unwrap();
         assert!(!parsed.snap_to_top);
+        assert_eq!(parsed.app_kind_filter, AppKindFilter::Cli);
         assert!(Settings::default().snap_to_top);
+        assert_eq!(Settings::default().app_kind_filter, AppKindFilter::All);
+
+        // 老版本只有 snapToTop，必须能读出来并补上默认过滤。
+        std::fs::write(&file, r#"{"snapToTop":false}"#).unwrap();
+        let legacy: Settings = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(!legacy.snap_to_top);
+        assert_eq!(legacy.app_kind_filter, AppKindFilter::All);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

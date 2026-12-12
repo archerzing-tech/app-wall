@@ -295,6 +295,25 @@ html[data-tauri] .titlebar {
 #grid:empty {
   display: none;
 }
+/* 外部文件拖进窗口时，主区本身就是落点：空墙也要看得见这块高亮区域。 */
+#grid.is-drop-target {
+  display: grid; min-height: 220px; outline: 2px dashed var(--accent); outline-offset: -8px;
+  background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: var(--r-panel);
+}
+#grid.is-drop-target:empty::before {
+  /* 文案来自 app.js 的 --drop-hint（中英切换），这里的值只是没设置时的兜底。 */
+  content: var(--drop-hint, "松手即可把应用加入这里"); display: grid; place-items: center;
+  color: var(--text-2); font-size: 13px; letter-spacing: 0.02em;
+}
+/* 刚加入的卡片像手机新装 App 一样闪一下，并滚动到它，落点一目了然。 */
+.card.is-new, .row.is-new {
+  outline: 2px solid var(--accent); outline-offset: 2px; z-index: 2;
+  animation: new-card-glow 1.5s ease-in-out 2;
+}
+@keyframes new-card-glow {
+  0%, 100% { box-shadow: 0 0 0 0 var(--accent-ring); }
+  50% { box-shadow: 0 0 0 9px var(--accent-ring); }
+}
 .card {
   position: relative; display: flex; flex-direction: column; padding: 18px;
   border: 1px solid var(--border); border-radius: var(--r-card); background: var(--card);
@@ -325,6 +344,18 @@ html[data-tauri] .titlebar {
   letter-spacing: 0.02em; line-height: 1.5; overflow: hidden; white-space: nowrap;
   text-overflow: ellipsis;
 }
+.badge.is-cli {
+  background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent);
+}
+/* 列表 / 扫描结果里的小类型标签，和卡片角标表达同一件事。 */
+.kind-tag {
+  display: inline-block; margin-left: 6px; padding: 1px 5px; border-radius: 4px;
+  background: var(--chip); color: var(--text-2); font-size: 9px; font-weight: 500; line-height: 1.5;
+  vertical-align: 1px;
+}
+.kind-tag.is-cli {
+  background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent);
+}
 /* 图标底色：app.js 传 --c，这里用 color-mix 做半透明渐变 */
 .card-icon, .row-icon, .scan-icon, .detail-icon {
   background: var(--c);
@@ -341,9 +372,26 @@ html[data-tauri] .titlebar {
 .card-icon .emoji {
   font-size: 22px; line-height: 1;
 }
+/* 有真实图标时不再套彩色底，避免分类色压住应用图标本身。 */
+.card-icon.has-img, .row-icon.has-img, .scan-icon.has-img, .detail-icon.has-img {
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.card-icon.has-img img { width: 42px; height: 42px; border-radius: 10px; }
+.row-icon.has-img img, .scan-icon.has-img img { width: 26px; height: 26px; border-radius: 6px; }
+.detail-icon.has-img img { width: 52px; height: 52px; border-radius: 12px; }
 .card-name {
-  margin-top: 12px; font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; overflow: hidden;
-  white-space: nowrap; text-overflow: ellipsis;
+  display: flex; align-items: baseline; gap: 6px; margin-top: 12px;
+  font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em;
+}
+.card-name-text {
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+/* 版本号：小一号的等宽碎字，读得到但不抢应用名 */
+.card-version {
+  flex: none; padding: 1px 5px; border-radius: 5px; background: var(--chip);
+  font-family: var(--mono); font-size: 9.5px; font-weight: 500; color: var(--text-3);
+  line-height: 1.5; letter-spacing: 0;
 }
 .card-desc {
   margin: 4px 0 0; height: 38px; font-size: 12px; line-height: 1.6; color: var(--text-2);
@@ -384,6 +432,7 @@ html[data-tauri] .titlebar {
   grid-template-columns: 1fr; gap: 4px;
 }
 .row {
+  position: relative;
   display: grid; grid-template-columns: 34px minmax(0, 1fr) minmax(0, 280px) 64px; align-items: center;
   gap: 12px; padding: 8px 12px; border: 1px solid transparent; border-radius: 12px;
   background: transparent; cursor: default; user-select: none; -webkit-user-select: none;
@@ -466,6 +515,16 @@ html[data-tauri] .titlebar {
 #grid.is-organize .card .del-btn {
   display: grid;
 }
+/* 整理模式下选中的卡片：和手机桌面勾选图标一个观感 */
+.card.is-selected, .row.is-selected {
+  border-color: var(--accent); background: var(--active-bg);
+  box-shadow: 0 0 0 2px var(--accent-ring), 0 0 0 1px var(--accent);
+}
+.card.is-selected::after {
+  content: "✓"; position: absolute; left: 12px; top: 10px; display: grid; place-items: center;
+  width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #fff;
+  font-size: 11px; line-height: 1; pointer-events: none;
+}
 /* ---------- 10. 拖拽 ---------- */
 .card.is-dragging, .row.is-dragging {
   opacity: 0.45; transform: scale(0.97); box-shadow: none;
@@ -479,6 +538,33 @@ html[data-tauri] .titlebar {
 }
 .row.drop-target {
   border-color: var(--accent); border-style: dashed; background: var(--active-bg);
+}
+/* 排序落点：上 / 下边缘一条实线，比整块虚线更明确「放这里」 */
+.card.drop-target.is-before::after, .card.drop-target.is-after::after {
+  content: ""; position: absolute; left: 10px; right: 10px; height: 3px; border-radius: 3px;
+  background: var(--accent); box-shadow: 0 0 10px -2px var(--accent); pointer-events: none;
+}
+.card.drop-target.is-before::after {
+  top: 4px;
+}
+.card.drop-target.is-after::after {
+  bottom: 4px;
+}
+.row.drop-target.is-before {
+  box-shadow: inset 0 3px 0 -1px var(--accent);
+}
+.row.drop-target.is-after {
+  box-shadow: inset 0 -3px 0 -1px var(--accent);
+}
+/* 组合落点：拖到卡片中间 = 两张卡片收进一个新空间，和手机桌面拖图标成组一样 */
+.card.is-merge, .row.is-merge {
+  border-color: var(--accent); border-style: solid;
+  box-shadow: 0 0 0 2px var(--accent), 0 16px 30px -24px var(--accent);
+}
+.card.is-merge::after, .row.is-merge::after {
+  content: var(--merge-hint, "组合成空间"); position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%);
+  padding: 2px 9px; border-radius: 999px; background: var(--accent); color: #fff;
+  font-size: 10px; line-height: 1.6; white-space: nowrap; pointer-events: none;
 }
 .drop-overlay {
   position: absolute; inset: 10px; z-index: 40; display: grid; place-items: center;
@@ -797,6 +883,15 @@ html[data-tauri] .titlebar {
 .statusbar span {
   min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
+#btnClearAll, #btnSelectAll, #btnDeleteSelected {
+  flex: none; padding: 3px 10px; font-size: 11px; line-height: 1.4;
+}
+#btnClearAll {
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+}
+#btnDeleteSelected:not([disabled]) {
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+}
 /* ---------- 18. 按钮族 / 分段控件 / 搜索框 ---------- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 11px;
@@ -919,6 +1014,32 @@ html[data-tauri] .titlebar {
   .grid {
     grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
   }
+}
+/* ---------- 整体优化补缺：footer 版本、清空确认、空态恢复与弱动效 ---------- */
+.app-version {
+  flex: none; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.02em;
+  color: var(--text-3);
+}
+.empty-actions {
+  display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 10px;
+}
+.empty-icon {
+  animation: emptyFloat 3.4s ease-in-out infinite;
+}
+@keyframes emptyFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+#btnClearAll.is-armed {
+  background: var(--danger); border-color: var(--danger-deep); color: #fff;
+  animation: clearPulse 1.1s ease-in-out infinite;
+}
+@keyframes clearPulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 38%, transparent); }
+  50% { box-shadow: 0 0 0 5px transparent; }
+}
+.btn[disabled] {
+  opacity: 0.45; cursor: default; pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

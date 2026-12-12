@@ -85,11 +85,11 @@ fn scan_to_store_round_trip_keeps_user_desc() {
     assert_eq!(hits.len(), 2, "应扫到两个 .app：{:?}", hits.iter().map(|h| &h.name).collect::<Vec<_>>());
     assert!(hits.iter().all(|h| !h.exec.is_empty()), "每个候选都要有可执行路径");
 
-    // 2) 导入语义：desc 为空、从未打开（规格 §5.4）
+    // 2) 导入语义：自带一句可改的说明、从未打开
     let mut wall = Wall::empty();
     for hit in hits {
         let app = hit.into_app();
-        assert_eq!(app.desc, "", "导入的应用不能带描述");
+        assert!(!app.desc.is_empty(), "导入的应用要预填一句说明");
         assert_eq!(app.days, NEVER_OPENED_DAYS);
         wall.apps.push(app);
     }

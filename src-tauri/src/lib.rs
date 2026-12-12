@@ -4,18 +4,21 @@
 //! 前端不做路径拼接、不做大小计算，避免两套逻辑各说各话。
 
 pub mod icons;
+pub mod kind;
 pub mod model;
 pub mod scan;
 pub mod snap;
 pub mod store;
 pub mod sys;
 
+use kind::AppKindFilter;
 use model::{App, Wall};
 use scan::ScanHit;
 use serde::Serialize;
 use snap::{set_snap_enabled, snap_hide, snap_reveal, snap_state};
+use std::io::Write;
 use std::sync::Mutex;
-use tauri::Manager;
+use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
 #[derive(Serialize)]
@@ -57,7 +60,7 @@ async fn seed_first_run(app: tauri::AppHandle, limit: Option<usize>) -> Result<W
         return Ok(wall);
     }
     let hits = tauri::async_runtime::spawn_blocking(move || {
-        scan::scan_roots(&scan::default_roots(), limit, &cache)
+        scan::scan_defaults(limit, &cache)
     })
     .await
     .map_err(|err| format!("扫描线程失败：{}", err))?;
@@ -75,12 +78,17 @@ async fn seed_first_run(app: tauri::AppHandle, limit: Option<usize>) -> Result<W
 #[tauri::command]
 async fn scan_folder(app: tauri::AppHandle, path: Option<String>) -> Result<Vec<ScanHit>, String> {
     let cache = store::icon_cache_dir(&app)?;
+    let default_scan = path.as_deref().unwrap_or("").trim().is_empty();
     let roots = scan::target_roots(path.as_deref().unwrap_or(""));
-    if roots.is_empty() {
+    if !default_scan && roots.is_empty() {
         return Err("路径不存在或不是文件夹".to_string());
     }
     let hits = tauri::async_runtime::spawn_blocking(move || {
-        scan::scan_roots(&roots, scan::SCAN_LIMIT, &cache)
+        if default_scan {
+            scan::scan_defaults(scan::SCAN_LIMIT, &cache)
+        } else {
+            scan::scan_roots(&roots, scan::SCAN_LIMIT, &cache)
+        }
     })
     .await
     .map_err(|err| format!("扫描线程失败：{}", err))?;
@@ -122,12 +130,74 @@ fn launch_app(app: tauri::AppHandle, id: String) -> Result<Wall, String> {
         .find(|item| item.id == id)
         .cloned()
         .ok_or_else(|| "应用已不在墙上".to_string())?;
-    sys::launch(&entry.path, &entry.exec, &entry.name)?;
+    sys::launch(&entry.path, &entry.exec, &entry.name, entry.kind)?;
     if let Some(item) = wall.apps.iter_mut().find(|item| item.id == id) {
         item.used_at = now;
         item.refresh_usage(now);
     }
     store::save(&app, &wall)?;
+    Ok(wall)
+}
+
+/// 给旧卡片补真实图标：导入时没取到图标（或后来换了平台实现）的，按路径重新提取。
+#[tauri::command]
+async fn refresh_icons(app: tauri::AppHandle) -> Result<Wall, String> {
+    let cache = store::icon_cache_dir(&app)?;
+    let mut wall = store::load(&app)?;
+    wall.normalize(sys::now_secs());
+    let missing: Vec<(String, String)> = wall
+        .apps
+        .iter()
+        // 图标实现升级后，旧 data URL 也要按新缓存键重取；命中缓存时开销很小。
+        .filter(|app| !app.path.is_empty())
+        .map(|app| (app.id.clone(), app.path.clone()))
+        .collect();
+    // 老卡片没有版本号：顺手补一次，卡片上就能显示版本了。
+    let version_missing: Vec<(String, String)> = wall
+        .apps
+        .iter()
+        .filter(|app| app.version.is_empty() && !app.path.is_empty())
+        .map(|app| (app.id.clone(), app.path.clone()))
+        .collect();
+    if missing.is_empty() && version_missing.is_empty() {
+        return Ok(wall);
+    }
+    let refreshed = tauri::async_runtime::spawn_blocking(move || {
+        let icons: Vec<(String, String)> = missing
+            .into_iter()
+            .filter_map(|(id, path)| {
+                icons::icon_data_url(std::path::Path::new(&path), &cache, &id)
+                    .map(|icon| (id, icon))
+            })
+            .collect();
+        let versions: Vec<(String, String)> = version_missing
+            .into_iter()
+            .filter_map(|(id, path)| {
+                icons::bundle_version(std::path::Path::new(&path))
+                    .map(|version| (id, version))
+            })
+            .collect();
+        (icons, versions)
+    })
+    .await
+    .map_err(|err| format!("图标提取线程失败：{}", err))?;
+
+    let mut changed = false;
+    for (id, icon) in refreshed.0 {
+        if let Some(entry) = wall.apps.iter_mut().find(|entry| entry.id == id) {
+            entry.icon = icon;
+            changed = true;
+        }
+    }
+    for (id, version) in refreshed.1 {
+        if let Some(entry) = wall.apps.iter_mut().find(|entry| entry.id == id) {
+            entry.version = version;
+            changed = true;
+        }
+    }
+    if changed {
+        store::save(&app, &wall)?;
+    }
     Ok(wall)
 }
 
@@ -137,7 +207,22 @@ fn reveal_app(path: String) -> Result<(), String> {
     sys::reveal(&path)
 }
 
-/// 导入候选：已存在的按 id 去重，新应用 desc 为空、从未打开（规格 §5.4）。
+/// 读取偏好（吸顶开关 + 墙上显示哪类应用）。
+#[tauri::command]
+fn settings_state(app: tauri::AppHandle) -> store::Settings {
+    store::load_settings(&app)
+}
+
+/// 改显示过滤，不影响吸顶开关。
+#[tauri::command]
+fn set_app_kind_filter(
+    app: tauri::AppHandle,
+    filter: AppKindFilter,
+) -> Result<store::Settings, String> {
+    store::update_settings(&app, |settings| settings.app_kind_filter = filter)
+}
+
+/// 导入候选：已存在的按 id 去重；新应用带上自动生成的描述，从未打开。
 /// 返回 (加入后的墙, 实际新增数量)，前端据此提示「已在墙上」。
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -145,6 +230,8 @@ struct ImportResult {
     wall: Wall,
     added: usize,
     skipped: usize,
+    /// 真正新加入的卡片 id，前端据此高亮 / 滚动定位。
+    fresh_ids: Vec<String>,
 }
 
 #[tauri::command]
@@ -181,9 +268,9 @@ fn import_apps(
     if let Some(space_id) = target_space {
         if let Some(space) = wall.spaces.iter_mut().find(|s| s.id == space_id) {
             let items = space.items.get_or_insert_with(Vec::new);
-            for id in fresh {
-                if !items.contains(&id) {
-                    items.push(id);
+            for id in &fresh {
+                if !items.contains(id) {
+                    items.push(id.clone());
                 }
             }
         }
@@ -195,10 +282,11 @@ fn import_apps(
         wall,
         added,
         skipped,
+        fresh_ids: fresh,
     })
 }
 
-/// 同路径重复导入时保留已有卡片：已有 desc 是用户资产，新来的 desc 必然是空的。
+/// 同路径重复导入时保留已有卡片：已有 desc 是用户资产，只允许填空。
 fn merge_app(wall: &mut Wall, entry: App) {
     if let Some(existing) = wall.apps.iter_mut().find(|a| a.id == entry.id) {
         if existing.desc.trim().is_empty() {
@@ -209,6 +297,9 @@ fn merge_app(wall: &mut Wall, entry: App) {
         }
         if existing.exec.is_empty() {
             existing.exec = entry.exec;
+        }
+        if existing.version.is_empty() {
+            existing.version = entry.version;
         }
         return;
     }
@@ -230,6 +321,9 @@ struct Probe {
     /// 墙上应用的占用合计（字节）。左栏汇总在桌面端由后端算，避免前端
     /// 再写一套 "412 MB" → 字节的解析。
     total_bytes: u64,
+    /// 应用自身版本，取 Cargo.toml 的 package.version。前端 footer 与设置页
+    /// 都读这个字段，保证版本号只有一个来源、不会和发布配置漂移。
+    version: &'static str,
 }
 
 #[tauri::command]
@@ -252,6 +346,7 @@ fn probe_report(app: tauri::AppHandle) -> Result<Probe, String> {
             .unwrap_or_default(),
         app_count: wall.apps.len(),
         total_bytes: wall.total_bytes(),
+        version: env!("CARGO_PKG_VERSION"),
     })
 }
 
@@ -341,6 +436,60 @@ const PROBE_DOM_JS: &str = r#"
 })();
 "#;
 
+/// 原生拖放：Rust 直接收窗口事件，再把路径发给界面。
+/// 比前端 onDragDropEvent 少一层，空路径也能看见并给出人话提示。
+///
+/// 注意事件来源：窗口自带的 webview（WebviewKind::WindowContent）拖放事件被合成成
+/// WindowEvent 派发，挂在 on_webview_event 上收不到任何东西（Windows 上实测为空）。
+fn start_drag_drop(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let handle = app.clone();
+    let log_file = store::data_dir(app)
+        .map(|dir| dir.join("dragdrop.log"))
+        .ok();
+    // 落盘日志：Windows 的 GUI 进程不一定有 stderr，光靠 eprintln! 看不到事件。
+    let write_log = move |line: String| {
+        if let Some(file) = &log_file {
+            use std::fs::OpenOptions;
+            if let Ok(mut handle) = OpenOptions::new().create(true).append(true).open(file) {
+                let _ = writeln!(handle, "{}", line);
+            }
+        }
+    };
+    write_log("启动：原生拖放监听已注册".to_string());
+    window.on_window_event(move |event| {
+        let WindowEvent::DragDrop(event) = event else {
+            return;
+        };
+        match event {
+            DragDropEvent::Enter { paths, .. } => {
+                write_log(format!("Enter：{} 个路径", paths.len()));
+                let _ = handle.emit("appwall://drag-enter", paths.len());
+            }
+            DragDropEvent::Drop { paths, .. } => {
+                write_log(format!(
+                    "Drop：{} 个路径 {:?}",
+                    paths.len(),
+                    paths.iter().take(3).collect::<Vec<_>>()
+                ));
+                let paths: Vec<String> = paths
+                    .iter()
+                    .map(|path| path.to_string_lossy().to_string())
+                    .collect();
+                let _ = handle.emit("appwall://drag-drop", paths);
+            }
+            DragDropEvent::Leave => {
+                write_log("Leave".to_string());
+                let _ = handle.emit("appwall://drag-leave", ());
+            }
+            DragDropEvent::Over { .. } => {}
+            _ => {}
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
@@ -353,12 +502,15 @@ pub fn run() {
             scan_dropped,
             pick_folder,
             launch_app,
+            refresh_icons,
             reveal_app,
             import_apps,
             snap_state,
             set_snap_enabled,
             snap_reveal,
             snap_hide,
+            settings_state,
+            set_app_kind_filter,
             probe_report,
             probe_dom,
         ]);
@@ -372,6 +524,8 @@ pub fn run() {
                 }
                 let _ = window.show();
             }
+            eprintln!("[appwall] 启动：原生拖放监听已注册");
+            start_drag_drop(app.handle());
             // 吸顶：开关持久化在 settings.json，watcher 负责拖到顶部时自动收起。
             let snap_enabled = store::load_settings(app.handle()).snap_to_top;
             app.manage(Mutex::new(snap::SnapState::new(snap_enabled)));
