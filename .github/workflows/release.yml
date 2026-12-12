@@ -138,6 +138,8 @@ jobs:
 
       # 走 release 的 id 而不是标签查询（草稿查不到），走 uploads 域名
       # （api 域名对同一路径回 404）。同名资产先删后传，重跑才不会 422。
+      # 文件名用 -f 传：gh 会把值做 URL 编码；直接拼进 URL 时中文文件名
+      # （应用墙_*.zip / *.dmg）会以原始字节发出，GitHub 拒绝这个请求。
       - name: Upload the artifacts to the draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -157,7 +159,9 @@ jobs:
               | while read -r asset; do
                   gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${asset}"
                 done
-            gh api "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${name}" \
+            # --input 传 body 时，-f 的参数会进 query string 并被正确转义。
+            gh api "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets" \
+              -f "name=${name}" \
               --header "Content-Type: application/octet-stream" \
               --input "$file" >/dev/null
             echo "uploaded ${name}"
@@ -177,6 +181,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ID: ${{ needs.create-release.outputs.releaseId }}
         run: |
+          # draft 是 boolean，用 -F；make_latest 的 API 契约是字符串枚举
+          # （true / false / legacy），必须用 -f 原样传字符串，-F 会变成 JSON
+          # boolean true，GitHub 回 422，草稿就永远转不了正。
           gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
-            -F draft=false -F make_latest="true" >/dev/null
+            -F draft=false -f make_latest=true >/dev/null
           echo "已发布：https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
