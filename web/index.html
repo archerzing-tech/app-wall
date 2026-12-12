@@ -12,26 +12,30 @@
   新增类名前，两边都得改，不要各造一套。
 
   左栏 item:      .side-item / .dot / .side-label / .side-count / 选中 .is-active / 智能分组加 .smart
-  网格卡片:        .card[data-id] / .badge / .edit-btn / .del-btn /
-                  .card-icon > img|.emoji / .card-name / .card-desc(.is-empty) / .card-path
+  网格卡片:        .card[data-id] / .badge(.is-cli) / .edit-btn / .del-btn /
+                  .card-icon(.has-img) > img.app-icon|.emoji / .card-name / .card-version /
+                  .card-desc(.is-empty) / .card-path / .card.is-selected
   行内编辑:        .desc-edit / .desc-input / .desc-meta / .desc-count / .desc-hint
+   类型标记:        .kind-tag(.is-cli) / .badge.is-cli
   列表行:          .row[data-id] / .row-icon / .row-main / .row-name / .row-desc / .row-path /
                   .row-used(.is-fresh|.is-warm|.is-cold)
-  容器状态:        #grid.grid / #grid.is-list / #grid.is-organize / .is-dragging / .drop-target
+  容器状态:        #grid.grid / #grid.is-list / #grid.is-organize / #grid.is-drop-target / .is-dragging / .drop-target(.is-before|.is-after) / .is-merge / .is-new
   右键菜单:        .ctx / .ctx-item(.is-on|.danger|.has-sub) / .ctx-arrow / .ctx-sub
   弹层:            .modal-backdrop / .modal(.wide) / .modal-head / .modal-body / .modal-foot / .modal-x
   扫描面板:        .scan-form / .input / .scan-list / .scan-row(.is-known) / .scan-check / .scan-icon /
                   .scan-main / .scan-name / .scan-path / .scan-size / .scan-known / .scan-summary
   详情弹层:        .detail-head / .detail-icon / .detail-meta / .detail-facts / .detail-desc
-  设置弹层:        .view-toggle / .seg(.is-active) / [data-theme-pick] / [data-snap-toggle]
+  设置弹层:        .view-toggle / .seg(.is-active) / [data-theme-pick] / [data-kind-filter] / [data-snap-toggle]
   提示:            #toast(.is-error) / #empty / #dropOverlay
-  按钮:            .btn / .btn.primary / .btn.ghost / .btn.dashed / .btn.danger / .btn[disabled]
+  按钮:            .btn / .btn.primary / .btn.ghost / .btn.dashed / .btn.danger / #btnClearAll / .btn[disabled]
+  底栏版本:        #appVersion.app-version
+  空态恢复:        .empty-actions > #btnEmptyQuery / #btnEmptyReset / #btnEmptyScan
 -->
 <div id="shell" class="shell">
   <header class="titlebar" data-tauri-drag-region>
     <div class="titlebar-left" data-tauri-drag-region>
       <span class="brand-mark" aria-hidden="true"></span>
-      <span class="brand-title">应用墙</span>
+      <span class="brand-title" id="brandTitle">应用墙</span>
       <span class="brand-sep">·</span>
       <span id="crumb" class="crumb">我的空间</span>
     </div>
@@ -54,21 +58,21 @@
       <div class="side-brand">
         <span class="brand-mark big" aria-hidden="true"></span>
         <div class="side-brand-text">
-          <strong>应用墙</strong>
+          <strong id="sideBrandTitle">应用墙</strong>
           <span id="sideBrandSub">记得每个应用是干什么的</span>
         </div>
       </div>
 
       <section class="side-group">
         <div class="side-head">
-          <span>空间</span>
+          <span id="sideSpacesTitle">空间</span>
           <button id="btnNewSpace" class="mini-btn" title="新建空间" aria-label="新建空间">＋</button>
         </div>
         <nav id="spaceList" class="side-list"></nav>
       </section>
 
       <section class="side-group">
-        <div class="side-head"><span>智能分组</span></div>
+        <div class="side-head"><span id="sideSmartTitle">智能分组</span></div>
         <nav id="smartList" class="side-list"></nav>
       </section>
 
@@ -105,14 +109,20 @@
           <div class="empty-icon" aria-hidden="true">▦</div>
           <h2 id="emptyTitle">墙上还什么都没有</h2>
           <p id="emptyText">扫描一个文件夹，把装过的应用摆上来。</p>
+          <div class="empty-actions">
+            <button id="btnEmptyQuery" class="btn ghost" type="button" hidden>清空搜索</button>
+            <button id="btnEmptyReset" class="btn ghost" type="button" hidden>查看全部应用</button>
+            <button id="btnEmptyScan" class="btn primary" type="button" hidden>扫描文件夹导入</button>
+          </div>
         </div>
       </section>
 
       <div id="dropOverlay" class="drop-overlay" hidden>
         <div class="drop-card">
           <div class="drop-icon" aria-hidden="true">⤓</div>
-          <strong>松手即可加入应用墙</strong>
-          <span>应用或整个文件夹都行</span>
+          <strong id="dropTitle">松手即可加入应用墙</strong>
+          <span id="dropSub">新卡片会高亮，告诉你它落在哪</span>
+          <span id="dropHint">应用或整个文件夹都行</span>
         </div>
       </div>
     </main>
@@ -121,6 +131,10 @@
   <footer class="statusbar">
     <span id="statusLeft">拖入应用或文件夹即可添加 · 单击卡片查看详情</span>
     <span id="statusRight">已选全部 0 个</span>
+    <span id="appVersion" class="app-version" title="应用版本">v0.2.0</span>
+    <button id="btnSelectAll" class="btn ghost" type="button" hidden>全选</button>
+    <button id="btnDeleteSelected" class="btn danger" type="button" hidden>删除选中</button>
+    <button id="btnClearAll" class="btn danger" type="button">清空全部</button>
   </footer>
 </div>
 

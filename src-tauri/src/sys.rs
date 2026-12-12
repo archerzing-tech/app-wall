@@ -1,6 +1,49 @@
 //! 系统交互：启动应用、在文件管理器中显示、读取真实最近使用时间。
 
+use crate::kind::AppKind;
 use std::process::Command;
+
+#[cfg(target_os = "windows")]
+#[link(name = "shell32")]
+extern "system" {
+    #[link_name = "ShellExecuteW"]
+    fn shell_execute_w(
+        hwnd: *mut std::ffi::c_void,
+        operation: *const u16,
+        file: *const u16,
+        parameters: *const u16,
+        directory: *const u16,
+        show_cmd: i32,
+    ) -> *mut std::ffi::c_void;
+}
+
+#[cfg(target_os = "windows")]
+fn wide(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// 快捷方式 / URL 链接要用 ShellExecute 打开：CreateProcess 不认 .lnk。
+#[cfg(target_os = "windows")]
+fn shell_open(target: &str) -> Result<(), String> {
+    let operation = wide("open");
+    let file = wide(target);
+    // ShellExecute 的返回值 > 32 表示成功，否则是错误码。
+    let result = unsafe {
+        shell_execute_w(
+            std::ptr::null_mut(),
+            operation.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1, // SW_SHOWNORMAL
+        )
+    };
+    if result as usize > 32 {
+        Ok(())
+    } else {
+        Err(format!("系统拒绝打开快捷方式「{}」", target))
+    }
+}
 
 pub fn now_secs() -> i64 {
     std::time::SystemTime::now()
@@ -9,9 +52,18 @@ pub fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
-/// 启动应用。macOS 走 `open`，让它以正常的前台应用身份起来，
+/// 按类型启动：桌面应用正常打开；CLI 工具在终端窗口里运行，能看到输出。
+pub fn launch(app_path: &str, exec: &str, fallback_name: &str, kind: AppKind) -> Result<(), String> {
+    match kind {
+        AppKind::Desktop => launch_desktop(app_path, exec, fallback_name),
+        AppKind::Cli => launch_cli(app_path, exec, fallback_name),
+    }
+}
+
+/// 桌面应用：macOS 走 `open`，让它以正常的前台应用身份起来，
 /// 而不是从我们的进程里 fork 一个孤儿子进程。
-pub fn launch(app_path: &str, exec: &str, fallback_name: &str) -> Result<(), String> {
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+fn launch_desktop(app_path: &str, exec: &str, fallback_name: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         let target = if !app_path.is_empty() && app_path.ends_with(".app") {
@@ -29,6 +81,10 @@ pub fn launch(app_path: &str, exec: &str, fallback_name: &str) -> Result<(), Str
     #[cfg(target_os = "windows")]
     {
         let target = if !exec.is_empty() { exec } else { app_path };
+        let lower = target.to_ascii_lowercase();
+        if lower.ends_with(".lnk") || lower.ends_with(".url") {
+            return shell_open(target);
+        }
         Command::new(target)
             .spawn()
             .map(|_| ())
@@ -41,6 +97,56 @@ pub fn launch(app_path: &str, exec: &str, fallback_name: &str) -> Result<(), Str
             .spawn()
             .map(|_| ())
             .map_err(|e| format!("启动失败：{}", e))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn escape_applescript(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// 命令行工具：开一个终端窗口执行，而不是在后台静默 spawn（那样用户以为没反应）。
+fn launch_cli(app_path: &str, exec: &str, fallback_name: &str) -> Result<(), String> {
+    let target = if !exec.is_empty() { exec } else { app_path };
+    if target.is_empty() {
+        return Err(format!("没有找到「{}」的可执行文件", fallback_name));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // 路径用单引号包住，空格和引号都要在 shell 层转义；AppleScript 字符串再转义一层。
+        let shell_command = format!("'{}'", target.replace('\'', "'\\''"));
+        let script = format!(
+            "tell application \"Terminal\" to do script \"{}\"",
+            escape_applescript(&shell_command)
+        );
+        run(&["osascript", "-e", &script, "-e", "tell application \"Terminal\" to activate"])
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if target.to_ascii_lowercase().ends_with(".ps1") {
+            let command = format!("& '{}'", target.replace('\'', "''"));
+            Command::new("powershell")
+                .args(["-NoExit", "-Command", &command])
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| format!("打开终端失败：{}", e))
+        } else {
+            Command::new("cmd")
+                .args(["/K", &format!("\"{}\"", target)])
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| format!("打开终端失败：{}", e))
+        }
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    {
+        for terminal in ["x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal"] {
+            let flag = if terminal == "gnome-terminal" { "--" } else { "-e" };
+            if Command::new(terminal).arg(flag).arg(target).spawn().is_ok() {
+                return Ok(());
+            }
+        }
+        Err("找不到可用的终端模拟器".to_string())
     }
 }
 
@@ -119,6 +225,7 @@ pub fn spotlight_usage(_path: &str) -> (Option<i64>, Option<u64>) {
 }
 
 /// 解析 `2026-11-07 12:54:04 +0000`（mdls 会附带显式时区偏移）。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn parse_spotlight_date(value: &str) -> Option<i64> {
     let mut parts = value.split_whitespace();
     let date = parts.next()?;
@@ -138,6 +245,7 @@ fn parse_spotlight_date(value: &str) -> Option<i64> {
 }
 
 /// `+0800` → 28800 秒；`-0500` → -18000。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn parse_offset_secs(token: &str) -> i64 {
     let bytes = token.as_bytes();
     if bytes.len() != 5 || (bytes[0] != b'+' && bytes[0] != b'-') {
@@ -156,6 +264,7 @@ fn parse_offset_secs(token: &str) -> i64 {
 }
 
 /// Howard Hinnant 的 days_from_civil：不引入日期库也能算 Unix 日。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
     let era = if y >= 0 { y } else { y - 399 } / 400;

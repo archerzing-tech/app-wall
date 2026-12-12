@@ -19,6 +19,7 @@
   if (hasTauri) document.documentElement.setAttribute("data-tauri", "");
 
   const STORAGE_KEY = "appwall.wall.v1";
+  const SETTINGS_KEY = "appwall.settings.v1";
   const DEMO = [
     ["Visual Studio Code", "开发", "/Applications/Visual Studio Code.app", "写代码的主战场，插件和终端都在里面", "#3b82f6", 0, "412 MB"],
     ["Figma", "设计", "/Applications/Figma.app", "画界面稿、做设计系统，和团队一起改", "#ec4899", 2, "186 MB"],
@@ -39,6 +40,7 @@
       desc,
       path,
       exec: path,
+      kind: "desktop",
       color,
       lastUsed: days === 0 ? "今天" : days + " 天前",
       days,
@@ -83,6 +85,27 @@
     return wall;
   }
 
+  function defaultSettings() {
+    return { snapToTop: false, appKindFilter: "all" };
+  }
+
+  function readSettings() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
+      return {
+        snapToTop: Boolean(parsed.snapToTop),
+        appKindFilter: ["all", "desktop", "cli"].indexOf(parsed.appKindFilter) >= 0 ? parsed.appKindFilter : "all",
+      };
+    } catch (err) {
+      return defaultSettings();
+    }
+  }
+
+  function writeSettings(settings) {
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (err) { /* 预览写不进去就算了 */ }
+    return settings;
+  }
+
   function recompute(wall) {
     const now = Math.floor(Date.now() / 1000);
     wall.apps.forEach((app) => {
@@ -110,6 +133,11 @@
     async saveWall(wall) {
       if (hasTauri) return invoke("save_wall", { wall });
       return recompute(writeLocal(wall));
+    },
+
+    async refreshIcons() {
+      if (hasTauri) return invoke("refresh_icons");
+      return readLocal().wall;
     },
 
     async seedFirstRun() {
@@ -149,9 +177,11 @@
           name: hit.name,
           icon: hit.icon || "",
           category: hit.category || "工具",
-          desc: "",
+          desc: hit.desc || "",
           path: hit.path,
+          version: hit.version || "",
           exec: hit.exec,
+          kind: hit.kind === "cli" ? "cli" : "desktop",
           color: hit.color || "#6366f1",
           lastUsed: "从未打开",
           days: 999,
@@ -163,7 +193,7 @@
       });
       const target = wall.spaces.find((s) => s.id === spaceId && s.id !== "all");
       if (target) target.items = (target.items || []).concat(fresh.filter((id) => !(target.items || []).includes(id)));
-      return { wall: writeLocal(wall), added, skipped };
+      return { wall: writeLocal(wall), added, skipped, freshIds: fresh };
     },
 
     async launchApp(id) {
@@ -185,6 +215,30 @@
       return null;
     },
 
+    /// 应用版本。桌面端走 probe_report（后端 env!("CARGO_PKG_VERSION")，单一来源）；
+    /// 浏览器预览没有原生探针，返回与 Cargo.toml 一致的常量仅供看版式。
+    async appVersion() {
+      if (hasTauri) {
+        try {
+          const probe = await invoke("probe_report");
+          return (probe && probe.version) || "";
+        } catch (err) { return ""; }
+      }
+      return "0.2.0";
+    },
+
+    /// 偏好。浏览器预览也存一份，方便调界面；吸顶对预览没有实际意义。
+    async settingsState() {
+      if (hasTauri) return invoke("settings_state");
+      return readSettings();
+    },
+
+    async setAppKindFilter(filter) {
+      if (hasTauri) return invoke("set_app_kind_filter", { filter });
+      const next = writeSettings({ ...readSettings(), appKindFilter: filter });
+      return { appKindFilter: next.appKindFilter };
+    },
+
     /// 吸顶状态。浏览器预览没有原生窗口，一律返回关闭。
     async snapState() {
       if (hasTauri) return invoke("snap_state");
@@ -193,6 +247,7 @@
 
     async setSnapEnabled(enabled) {
       if (hasTauri) return invoke("set_snap_enabled", { enabled });
+      writeSettings({ ...readSettings(), snapToTop: enabled });
       return { enabled: false, hidden: false };
     },
 
@@ -208,16 +263,15 @@
       return false;
     },
 
-    /// 原生拖放事件（Tauri 2：onDragDropEvent 拿到真实路径；浏览器拿不到路径，
-    /// 所以只用它做视觉反馈，真正的导入走 dataTransfer 的 name 提示）。
+    /// 原生拖放事件：Rust 端收 WebviewEvent 后发这三个事件。
+    /// 浏览器预览拿不到真实路径，只做视觉反馈。
     onDragDrop(handlers) {
-      if (hasTauri && tauri.webview && tauri.webview.onDragDropEvent) {
-        return tauri.webview.onDragDropEvent((event) => {
-          const payload = event.payload || {};
-          if (payload.type === "enter" || payload.type === "over") handlers.enter && handlers.enter();
-          else if (payload.type === "leave") handlers.leave && handlers.leave();
-          else if (payload.type === "drop") handlers.drop && handlers.drop(payload.paths || []);
-        });
+      if (hasTauri && tauri.event && tauri.event.listen) {
+        Promise.all([
+          tauri.event.listen("appwall://drag-enter", () => handlers.enter && handlers.enter()),
+          tauri.event.listen("appwall://drag-leave", () => handlers.leave && handlers.leave()),
+          tauri.event.listen("appwall://drag-drop", (event) => handlers.drop && handlers.drop(event.payload || [])),
+        ]).catch(() => {});
       }
       return () => {};
     },

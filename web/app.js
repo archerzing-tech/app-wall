@@ -16,17 +16,386 @@
   const EMOJI = { "开发": "🧩", "设计": "🎨", "影音": "▶", "工具": "🧰", "其他": "📦" };
   // 智能分组：纯运行时判定，绝不写进 wall（写进去第二天就是过期数据）。
   const SMART = [
-    { id: "recent", label: "最近在用", hint: "7 天内打开过", color: "#22c55e" },
-    { id: "cold", label: "很久没用", hint: "20–60 天没打开", color: "#f59e0b" },
-    { id: "frozen", label: "忘了是啥", hint: "超过 60 天没打开", color: "#ef4444" }
+    { id: "recent", labelKey: "smartRecent", hintKey: "smartRecentHint", color: "#22c55e" },
+    { id: "cold", labelKey: "smartCold", hintKey: "smartColdHint", color: "#f59e0b" },
+    { id: "frozen", labelKey: "smartFrozen", hintKey: "smartFrozenHint", color: "#ef4444" }
   ];
+  // ---------- 语言 ----------
+  // 界面中英双语：默认跟随系统语言，设置里可切。用户数据（应用名 / 自建空间名）不翻译。
+  const LANG_KEY = "appwall.lang";
+  const MESSAGES = {
+    zh: {
+      brand: "应用墙",
+      tagline: "记得每个应用是干什么的",
+      scanBtn: "扫描文件夹",
+      scanSideBtn: "＋ 扫描文件夹导入",
+      organize: "整理",
+      organizeDone: "✓ 完成",
+      themeSwitch: "切换主题",
+      themeTitle: "主题：{name}",
+      themeDark: "深色",
+      themeLight: "浅色",
+      themeSystem: "跟随系统",
+      settingsBtn: "设置",
+      spacesTitle: "空间",
+      smartTitle: "智能分组",
+      newSpace: "新建空间",
+      groupSpace: "组合成空间",
+      spaceAll: "全部应用",
+      searchPlaceholder: "搜索应用、用途或路径…",
+      viewGrid: "网格",
+      viewList: "列表",
+      viewToggle: "视图切换",
+      viewCount: "{n} 个应用",
+      hintMain: "拖拽排序 · 拖到另一张卡片中间可组合成空间",
+      hintOrganize: "整理模式 · 点卡片可多选，右上角 ✕ 移除",
+      statusDefault: "单击查看详情 · 双击打开 · 拖入应用或文件夹即可添加",
+      statusOrganize: "整理模式 · 勾选卡片后批量删除，再点「✓ 完成」退出",
+      statusDragging: "松手放到这里",
+      statusMerging: "松手把这两张卡片组合成一个空间",
+      statusCount: "已选 {title} {n} 个",
+      statusCountSelected: "已选 {title} {n} 个 · 勾选 {picked} 个",
+      stats: "共 {n} 个应用 · 占用 {size}",
+      selectAll: "全选",
+      selectNone: "取消全选",
+      deleteSelected: "删除选中（{n}）",
+      clearAll: "清空全部",
+      clearAllConfirm: "确认清空 {n} 个？",
+      emptyBlankTitle: "墙上还什么都没有",
+      emptyBlankText: "扫描一个文件夹，把装过的应用摆上来。",
+      emptyQueryTitle: "没有找到匹配的应用",
+      emptyQueryText: "换个关键词试试，或者清空搜索看全部。",
+      emptySmartTitle: "这个分组里还没有应用",
+      emptySmartText: "先去用一用它，或者换个分组看看。",
+      emptyKindTitle: "这一类应用被设置过滤了",
+      emptyKindText: "到设置里把「墙上显示」改成「两者都要」就能看到。",
+      emptySpaceTitle: "这个空间还是空的",
+      emptySpaceText: "右键任意卡片 →「加入空间」，把它放进来。",
+      seedStart: "扫描本机应用目录",
+      seedAgain: "重新扫描本机应用目录",
+      scanning: "扫描中…",
+      dropTitle: "松手即可加入应用墙",
+      dropSub: "新卡片会高亮，告诉你它落在哪",
+      dropHint: "应用或整个文件夹都行",
+      cardNoDesc: "还没有写用途说明",
+      cardEdit: "编辑用途说明",
+      cardRemove: "移除",
+      cardVersion: "版本 {version}",
+      cardMergeHint: "组合成空间",
+      dropHereHint: "松手即可把应用加入这里",
+      descPlaceholder: "这个应用是干什么用的？",
+      descHintInline: "Enter 保存 · Shift+Enter 换行 · Esc 取消",
+      descHintDetail: "一句话说清用途，下次别忘",
+      kindDesktop: "桌面",
+      kindCli: "CLI",
+      kindDesktopApp: "桌面应用",
+      kindCliApp: "命令行应用",
+      launchDesktop: "打开应用",
+      launchCli: "在终端运行",
+      reveal: "在文件夹中显示",
+      save: "保存",
+      cancel: "取消",
+      create: "创建",
+      close: "关闭",
+      detailType: "类型",
+      detailPath: "安装位置",
+      detailExec: "可执行文件",
+      detailUsed: "最近使用",
+      detailVersion: "版本",
+      notInstalledNote: "已安装",
+      ctxEdit: "编辑用途说明",
+      ctxReveal: "在文件夹中显示",
+      ctxAddSpace: "加入空间",
+      ctxNoSpaces: "还没有空间，先点左栏 ＋",
+      ctxRemoveSpace: "从当前空间移除",
+      ctxDelete: "从墙上移除",
+      ctxDeleteConfirm: "确认从墙上移除 {name}？（不会删系统文件）",
+      ctxAllSpaceLocked: "「全部应用」里不能移除，先建一个空间",
+      spaceNeedName: "空间得有个名字",
+      spacePlaceholder: "比如：设计战场",
+      spaceNote: "空间只是一组引用，删空间不会删应用。",
+      spaceCreated: "空间「{name}」建好了，右键卡片往里面加",
+      spaceSeeded: "已把 {n} 个应用收进空间「{name}」",
+      memberAdded: "已加入「{name}」",
+      memberRemoved: "已从「{name}」移出",
+      spaceRemoved: "已从「{name}」移除",
+      deletedOne: "已从墙上移除「{name}」；系统里的应用没有删",
+      deletedMany: "已从墙上移除 {n} 个应用；系统里的文件没有删",
+      wallEmpty: "墙上已经没有应用了",
+      wallCleared: "已清空墙上所有应用（系统文件没有删）",
+      noChange: "没有要保存的改动",
+      descSaved: "用途说明已保存",
+      launched: "已启动 {name}",
+      launchedCli: "已在终端运行 {name}",
+      noLocation: "这个应用没有记录安装位置",
+      saveFailed: "保存失败：{msg}",
+      readFailed: "读取失败：{msg}",
+      unknownError: "未知错误",
+      noBridge: "桥接脚本没加载，界面用不了",
+      dropNoPath: "系统没给出拖入文件的路径，请从资源管理器 / 访达里拖文件进来",
+      dropNothing: "这里没找到应用",
+      imported: "已加入 {added} 个，跳过 {skipped} 个已在墙上的 · 新卡片已高亮",
+      importedHidden: "；有卡片被当前显示过滤隐藏，去设置切换即可见",
+      dropPreviewOnly: "拖入导入要在桌面应用里用，浏览器预览拿不到真实路径",
+      scanTitle: "扫描文件夹",
+      scanIntro: "填一个目录扫描其中的应用；留空则扫系统默认的应用目录。",
+      scanSkipNote: "自带卸载程序会被自动跳过，不会成为卡片。",
+      scanPlaceholder: "/Applications（留空 = 系统默认目录）",
+      scanPick: "选择文件夹…",
+      scanRun: "扫描",
+      scanSummary: "找到 {found} 个应用，已选 {picked} 个",
+      scanEmpty: "还没有结果",
+      scanEmptyHint: "填个路径或点「选择文件夹…」，然后点扫描",
+      scanKnown: "已在墙上",
+      scanImport: "加入应用墙（{n}）",
+      scanImporting: "加入中…",
+      pickerPreviewOnly: "浏览器预览没有目录选择器，请在桌面应用里用",
+      settingsTitle: "设置",
+      settingsDataFile: "数据文件",
+      appVersionLabel: "应用版本",
+      emptyClearSearch: "清空搜索",
+      emptyViewAll: "查看全部应用",
+      emptyScanImport: "扫描文件夹导入",
+      settingsApps: "墙上应用",
+      settingsCount: "{visible} 个可见 / {total} 个总计",
+      settingsTheme: "主题",
+      settingsShow: "墙上显示",
+      settingsDesktop: "桌面应用",
+      settingsCli: "命令行",
+      settingsBoth: "两者都要",
+      settingsShowNote: "只影响显示，卡片仍保存在墙上",
+      settingsSnap: "吸顶隐藏",
+      settingsOn: "开启",
+      settingsOff: "关闭",
+      settingsSnapNote: "拖到屏幕上边自动收起；鼠标回到收起的位置，从那里滑出来",
+      settingsLanguage: "语言",
+      settingsLoading: "读取中…",
+      settingsPreviewPath: "浏览器预览：localStorage",
+      settingsDesktopOnly: "桌面端（探针不可用）",
+      settingsDesktopNoPath: "桌面端（未返回路径）",
+      settingsDesktopError: "桌面端（读取失败）",
+      kindAll: "显示全部应用",
+      kindOnlyDesktop: "只显示桌面应用",
+      kindOnlyCli: "只显示命令行应用",
+      seeded: "已导入 {n} 个应用，给它们写一句用途吧",
+      usageToday: "今天",
+      usageYesterday: "昨天",
+      usageDaysAgo: "{n} 天前",
+      usageMonthsAgo: "{n} 个月前",
+      usageYearsAgo: "{n} 年前",
+      usageNever: "从未打开",
+      smartRecent: "最近在用",
+      smartRecentHint: "7 天内打开过",
+      smartCold: "很久没用",
+      smartColdHint: "20–60 天没打开",
+      smartFrozen: "忘了是啥",
+      smartFrozenHint: "超过 60 天没打开",
+      catDev: "开发",
+      catDesign: "设计",
+      catMedia: "影音",
+      catTools: "工具",
+      catOther: "其他"
+    },
+    en: {
+      brand: "App Wall",
+      tagline: "Remember what each app is for",
+      scanBtn: "Scan folder",
+      scanSideBtn: "＋ Scan a folder",
+      organize: "Organize",
+      organizeDone: "✓ Done",
+      themeSwitch: "Switch theme",
+      themeTitle: "Theme: {name}",
+      themeDark: "Dark",
+      themeLight: "Light",
+      themeSystem: "System",
+      settingsBtn: "Settings",
+      spacesTitle: "Spaces",
+      smartTitle: "Smart groups",
+      newSpace: "New space",
+      groupSpace: "Group into a space",
+      spaceAll: "All apps",
+      searchPlaceholder: "Search apps, notes or paths…",
+      viewGrid: "Grid",
+      viewList: "List",
+      viewToggle: "Switch view",
+      viewCount: "{n} apps",
+      hintMain: "Drag to reorder · drop onto a card's middle to group",
+      hintOrganize: "Organize mode · click cards to select, ✕ removes one",
+      statusDefault: "Click for details · double-click to open · drag apps or folders in to add",
+      statusOrganize: "Organize mode · select cards to delete them together, then hit ✓ Done",
+      statusDragging: "Drop it here",
+      statusMerging: "Drop to group these two cards",
+      statusCount: "{title}: {n} selected",
+      statusCountSelected: "{title}: {n} apps · {picked} selected",
+      stats: "{n} apps · {size} used",
+      selectAll: "Select all",
+      selectNone: "Deselect all",
+      deleteSelected: "Delete selected ({n})",
+      clearAll: "Clear all",
+      clearAllConfirm: "Clear all {n}?",
+      emptyBlankTitle: "Nothing on the wall yet",
+      emptyBlankText: "Scan a folder to put the apps you've installed up here.",
+      emptyQueryTitle: "No matching apps",
+      emptyQueryText: "Try another keyword, or clear the search to see everything.",
+      emptySmartTitle: "Nothing in this group",
+      emptySmartText: "Use it a few times, or pick another group.",
+      emptyKindTitle: "This kind of app is filtered out",
+      emptyKindText: "Set “Show on wall” to “Both” in Settings to see them.",
+      emptySpaceTitle: "This space is still empty",
+      emptySpaceText: "Right-click any card → “Add to space” to put it here.",
+      seedStart: "Scan my Applications folder",
+      seedAgain: "Scan my Applications folder again",
+      scanning: "Scanning…",
+      dropTitle: "Drop to add to the wall",
+      dropSub: "New cards flash so you can see where they landed",
+      dropHint: "Apps or whole folders are fine",
+      cardNoDesc: "No purpose note yet",
+      cardEdit: "Edit purpose note",
+      cardRemove: "Remove",
+      cardVersion: "Version {version}",
+      cardMergeHint: "Group into a space",
+      dropHereHint: "Drop to add apps here",
+      descPlaceholder: "What do you use this app for?",
+      descHintInline: "Enter saves · Shift+Enter for a new line · Esc cancels",
+      descHintDetail: "One line about what it's for, so future you knows",
+      kindDesktop: "Desktop",
+      kindCli: "CLI",
+      kindDesktopApp: "Desktop app",
+      kindCliApp: "CLI app",
+      launchDesktop: "Open app",
+      launchCli: "Run in Terminal",
+      reveal: "Show in folder",
+      save: "Save",
+      cancel: "Cancel",
+      create: "Create",
+      close: "Close",
+      detailType: "Type",
+      detailPath: "Install location",
+      detailExec: "Executable",
+      detailUsed: "Last used",
+      detailVersion: "Version",
+      notInstalledNote: "Installed",
+      ctxEdit: "Edit purpose note",
+      ctxReveal: "Show in folder",
+      ctxAddSpace: "Add to space",
+      ctxNoSpaces: "No spaces yet — create one from the sidebar",
+      ctxRemoveSpace: "Remove from this space",
+      ctxDelete: "Remove from wall",
+      ctxDeleteConfirm: "Remove {name} from the wall? (system files stay)",
+      ctxAllSpaceLocked: "Can't remove from “All apps” — create a space first",
+      spaceNeedName: "Give the space a name",
+      spacePlaceholder: "e.g. Design work",
+      spaceNote: "A space is just a list of references — deleting it won't delete apps.",
+      spaceCreated: "Space “{name}” created — right-click cards to add them",
+      spaceSeeded: "Moved {n} apps into “{name}”",
+      memberAdded: "Added to “{name}”",
+      memberRemoved: "Removed from “{name}”",
+      spaceRemoved: "Removed from “{name}”",
+      deletedOne: "Removed “{name}” from the wall; nothing on disk was deleted",
+      deletedMany: "Removed {n} apps from the wall; files on disk were not touched",
+      wallEmpty: "The wall is already empty",
+      wallCleared: "Cleared the wall (system files untouched)",
+      noChange: "Nothing to save",
+      descSaved: "Purpose note saved",
+      launched: "Launched {name}",
+      launchedCli: "Running {name} in Terminal",
+      noLocation: "No install location recorded for this app",
+      saveFailed: "Save failed: {msg}",
+      readFailed: "Couldn't load: {msg}",
+      unknownError: "Unknown error",
+      noBridge: "Bridge script missing — the UI can't work",
+      dropNoPath: "The system didn't hand over a path — drag files in from Finder / Explorer",
+      dropNothing: "No apps found here",
+      imported: "Added {added}, skipped {skipped} already on the wall · new cards highlighted",
+      importedHidden: "; some cards are hidden by the current filter — change it in Settings",
+      dropPreviewOnly: "Dropping needs the desktop app; the browser preview can't read paths",
+      scanTitle: "Scan folder",
+      scanIntro: "Point at a folder to scan its apps; leave it empty to scan the system app folders.",
+      scanSkipNote: "Bundled uninstallers are skipped automatically.",
+      scanPlaceholder: "/Applications (empty = system folders)",
+      scanPick: "Choose folder…",
+      scanRun: "Scan",
+      scanSummary: "{found} apps found, {picked} selected",
+      scanEmpty: "No results yet",
+      scanEmptyHint: "Enter a path or choose a folder, then hit Scan",
+      scanKnown: "Already on the wall",
+      scanImport: "Add to wall ({n})",
+      scanImporting: "Adding…",
+      pickerPreviewOnly: "The folder picker only exists in the desktop app",
+      settingsTitle: "Settings",
+      settingsDataFile: "Data file",
+      appVersionLabel: "Version",
+      emptyClearSearch: "Clear search",
+      emptyViewAll: "View all apps",
+      emptyScanImport: "Scan a folder to import",
+      settingsApps: "Apps on wall",
+      settingsCount: "{visible} visible / {total} total",
+      settingsTheme: "Theme",
+      settingsShow: "Show on wall",
+      settingsDesktop: "Desktop",
+      settingsCli: "CLI",
+      settingsBoth: "Both",
+      settingsShowNote: "Display only — cards stay on the wall",
+      settingsSnap: "Snap to top",
+      settingsOn: "On",
+      settingsOff: "Off",
+      settingsSnapNote: "Collapses at the top edge; move the pointer back to where it went up to slide it out",
+      settingsLanguage: "Language",
+      settingsLoading: "Loading…",
+      settingsPreviewPath: "Browser preview: localStorage",
+      settingsDesktopOnly: "Desktop (probe unavailable)",
+      settingsDesktopNoPath: "Desktop (no path returned)",
+      settingsDesktopError: "Desktop (read failed)",
+      kindAll: "Showing all apps",
+      kindOnlyDesktop: "Showing desktop apps only",
+      kindOnlyCli: "Showing CLI apps only",
+      seeded: "Imported {n} apps — give each one a purpose note",
+      usageToday: "Today",
+      usageYesterday: "Yesterday",
+      usageDaysAgo: "{n} days ago",
+      usageMonthsAgo: "{n} months ago",
+      usageYearsAgo: "{n} years ago",
+      usageNever: "Never opened",
+      smartRecent: "Recently used",
+      smartRecentHint: "opened in the last 7 days",
+      smartCold: "Stale",
+      smartColdHint: "not opened for 20–60 days",
+      smartFrozen: "Forgotten",
+      smartFrozenHint: "not opened for 60+ days",
+      catDev: "Dev",
+      catDesign: "Design",
+      catMedia: "Media",
+      catTools: "Tools",
+      catOther: "Other"
+    }
+  };
+  let lang = "zh";
+  function detectLang() {
+    let saved = null;
+    try { saved = localStorage.getItem(LANG_KEY); } catch (err) { saved = null; }
+    if (saved === "zh" || saved === "en") return saved;
+    return /^zh/i.test(navigator.language || "") ? "zh" : "en";
+  }
+  function t(key, vars) {
+    const table = MESSAGES[lang] || MESSAGES.zh;
+    let text = table[key] == null ? MESSAGES.zh[key] : table[key];
+    if (text == null) return key;
+    if (vars) {
+      text = text.replace(/\{(\w+)\}/g, (all, name) => (vars[name] == null ? all : String(vars[name])));
+    }
+    return text;
+  }
+
   // ---------- 状态 ----------
   const state = {
     wall: null, currentSpaceId: ALL, smartFilter: null, query: "",
     view: "grid", organize: false, firstRun: false,
-    snapEnabled: false, snapEngaged: false
+    snapEnabled: false,
+    kindFilter: "all", // all / desktop / cli，来自设置，全局过滤
+    selection: new Set() // 整理模式下多选的卡片 id
   };
   let dragId = null;      // 正在拖的卡片 id
+  let dropHint = null;    // 当前落点意图 { id, place }，place 为 before / after / merge
   let justDragged = false; // 刚结束拖拽，吞掉随之而来的 click
   let scanState = null;   // 扫描面板临时数据 { hits, selected:Set, busy }
   let modalEl = null;     // 当前弹层根（.modal-backdrop）
@@ -35,15 +404,20 @@
   let dragDepth = 0;      // 浏览器预览的 HTML5 拖拽进出计数，防子元素抖动
   let frame = 0;          // rAF 合并重绘
   let toastTimer = 0;
-  let snapHideTimer = 0;  // 鼠标离开后延迟收起，防止划过就抖
-  let snapRevealLocked = false; // 收起后先等鼠标真的离开触发边，防止悬停顶部时反复展开/收起
-  let snapMovedInside = false;  // 展开后鼠标是否真的进过窗口：没进过才需要在收起后上锁
+  let singleClickTimer = 0; // 单击延后到确认不是双击，避免详情弹层抢在启动前闪一下
+  let newCardTimer = 0;     // 新加入卡片的高亮计时
+  let clearAllArmed = false; // 清空全部：第一次点先问，第二次才真清
+  let clearAllTimer = 0;    // 清空确认态复位计时：4 秒没点第二次自动取消
+  let appVersionText = "";  // 后端版本，如 v0.1.0；footer 与设置共用同一份
+  let emptyStateKey = "";   // 当前空态类型，恢复按钮按它动作
   const dom = {};
   function cacheDom() {
     ["grid", "empty", "emptyTitle", "emptyText", "scroll", "search", "searchKbd", "btnGrid", "btnList",
       "viewTitle", "viewCount", "mainHint", "crumb", "spaceList", "smartList", "sideStats", "btnNewSpace",
       "btnOrganize", "organizeIcon", "organizeLabel", "btnTheme", "btnSettings", "btnScan", "btnScanSide",
-      "dropOverlay", "statusLeft", "statusRight", "modalRoot", "menuRoot", "toast", "sideBrandSub"]
+      "dropOverlay", "statusLeft", "statusRight", "btnClearAll", "modalRoot", "menuRoot", "toast", "sideBrandSub",
+      "brandTitle", "sideBrandTitle", "sideSpacesTitle", "sideSmartTitle", "dropTitle", "dropSub", "dropHint",
+      "btnSelectAll", "btnDeleteSelected", "appVersion", "btnEmptyQuery", "btnEmptyReset", "btnEmptyScan"]
       .forEach((id) => { dom[id] = document.getElementById(id); });
   }
 
@@ -71,8 +445,25 @@
     return out + esc(raw.slice(from));
   }
   function errText(err) {
-    if (!err) return "未知错误";
+    if (!err) return t("unknownError");
     return typeof err === "string" ? err : err.message || String(err);
+  }
+
+  // 分类 / 智能分组 / 最近使用都是展示层文案：数据里存中文，屏幕上看当前语言。
+  function catLabel(category) {
+    const raw = String(category || "").trim() || "工具";
+    const table = MESSAGES[lang] || {};
+    const key = { "开发": "catDev", "设计": "catDesign", "影音": "catMedia", "工具": "catTools", "其他": "catOther" }[raw];
+    return (key && table[key]) || raw;
+  }
+  function usageLabel(app) {
+    const d = daysOf(app);
+    if (d >= 999) return t("usageNever");
+    if (d === 0) return t("usageToday");
+    if (d === 1) return t("usageYesterday");
+    if (d < 30) return t("usageDaysAgo", { n: d });
+    if (d < 365) return t("usageMonthsAgo", { n: Math.floor(d / 30) });
+    return t("usageYearsAgo", { n: Math.floor(d / 365) });
   }
 
   // 颜色来自后端，进 style 前白名单化，否则又是一个注入面。
@@ -85,9 +476,12 @@
   const daysOf = (app) => (isFinite(Number(app && app.days)) ? Number(app.days) : 999);
 
   // 图标：data:image URL 用 <img>，其余（emoji 占位或空）退回分类 emoji。
+  const hasRealIcon = (app) => /^data:image\//i.test(String((app && app.icon) || ""));
+  const iconClass = (app) => (hasRealIcon(app) ? " has-img" : "");
   function iconInner(app) {
     const icon = app && app.icon ? String(app.icon) : "";
-    if (/^data:image\//i.test(icon)) return '<img src="' + esc(icon) + '" alt="">';
+    // has-img 让外层容器去掉按分类生成的彩色底，免得盖住真实应用图标本身的颜色。
+    if (/^data:image\//i.test(icon)) return '<img class="app-icon" src="' + esc(icon) + '" alt="">';
     return '<span class="emoji" aria-hidden="true">' + esc(emojiFor(app && app.category)) + "</span>";
   }
   function hash32(text) {
@@ -137,18 +531,42 @@
     if (!state.wall) return null;
     return state.wall.apps.find((app) => app.id === id) || null;
   }
+  const isCli = (app) => Boolean(app && app.kind === "cli");
+  function allVisibleSelected() {
+    const ids = visibleApps().map((app) => app.id);
+    return ids.length > 0 && ids.every((id) => state.selection.has(id));
+  }
+  function toggleSelection(appId) {
+    if (state.selection.has(appId)) state.selection.delete(appId);
+    else state.selection.add(appId);
+    scheduleRender();
+  }
+  function toggleSelectAll() {
+    if (allVisibleSelected()) state.selection.clear();
+    else visibleApps().forEach((app) => state.selection.add(app.id));
+    scheduleRender();
+  }
+  const kindAllows = (app) => state.kindFilter === "all" || (isCli(app) ? "cli" : "desktop") === state.kindFilter;
+  const launchLabel = (app) => t(isCli(app) ? "launchCli" : "launchDesktop");
   function findSpace(id) { return state.wall ? state.wall.spaces.find((s) => s.id === id) || null : null; }
   const allSpace = () => findSpace(ALL);
   const currentSpace = () => findSpace(state.currentSpaceId) || allSpace();
-  const spaceName = (id) => (findSpace(id) || { name: "全部应用" }).name;
-  const smartLabel = (id) => (SMART.find((s) => s.id === id) || { label: "" }).label;
+  function spaceLabel(space) {
+    if (!space) return t("spaceAll");
+    return space.id === ALL ? t("spaceAll") : space.name;
+  }
+  const spaceName = (id) => spaceLabel(findSpace(id));
+  const smartLabel = (id) => {
+    const item = SMART.find((s) => s.id === id);
+    return item ? t(item.labelKey) : "";
+  };
 
   // 空间成员：'all' 是虚拟空间（items 为 null），按 apps 顺序；其余按 items 顺序。
   function spaceApps(space) {
     if (!state.wall) return [];
-    if (!space || space.id === ALL) return state.wall.apps.slice();
+    if (!space || space.id === ALL) return state.wall.apps.filter(kindAllows).slice();
     const items = Array.isArray(space.items) ? space.items : [];
-    return items.map(findApp).filter(Boolean);
+    return items.map(findApp).filter((app) => app && kindAllows(app));
   }
   function inSmart(app, key) {
     const d = daysOf(app);
@@ -181,6 +599,7 @@
     next.apps = next.apps.filter((app) => {
       if (!app || !app.id || seen[app.id]) return false;
       seen[app.id] = true;
+      if (app.kind !== "cli" && app.kind !== "desktop") app.kind = "desktop";
       return true;
     });
     if (!next.spaces.some((s) => s && s.id === ALL)) {
@@ -197,6 +616,36 @@
       version: 1, theme: "system", apps: [],
       spaces: [{ id: ALL, name: "全部应用", color: "#818cf8", items: null }]
     };
+  }
+
+  // ---------- 版本与清空确认 ----------
+  // 版本只认后端 probe_report 的 version（env! CARGO_PKG_VERSION）；读不到就显示 v—，
+  // 不在前端硬编码一个迟早会过期的假版本。成功后缓存，footer 与设置同源同值。
+  async function loadAppVersion() {
+    if (appVersionText) return appVersionText;
+    let raw = "";
+    try {
+      if (window.bridge && typeof window.bridge.appVersion === "function") {
+        raw = await window.bridge.appVersion();
+      } else if (window.bridge && typeof window.bridge.probeReport === "function") {
+        const probe = await window.bridge.probeReport();
+        raw = probe && probe.version;
+      }
+    } catch (err) { raw = ""; }
+    appVersionText = raw ? "v" + String(raw).replace(/^v/i, "") : "";
+    if (dom.appVersion) {
+      dom.appVersion.textContent = appVersionText || "v—";
+      dom.appVersion.title = appVersionText
+        ? t("appVersionLabel") + " " + appVersionText
+        : t("appVersionLabel");
+    }
+    return appVersionText;
+  }
+  function disarmClearAll(rerender) {
+    clearAllArmed = false;
+    if (clearAllTimer) { window.clearTimeout(clearAllTimer); clearAllTimer = 0; }
+    if (dom.btnClearAll) dom.btnClearAll.classList.remove("is-armed");
+    if (rerender !== false) scheduleRender();
   }
 
   // ---------- 渲染 ----------
@@ -228,48 +677,59 @@
     dom.spaceList.innerHTML = state.wall.spaces.map((space) => sideItem(
       { extra: "", name: "data-space", value: space.id },
       space.color,
-      space.name,
-      space.id === ALL ? state.wall.apps.length : spaceApps(space).length,
+      spaceLabel(space),
+      spaceApps(space).length,
       state.currentSpaceId === space.id
     )).join("");
   }
   function renderSmart() {
     const list = spaceApps(currentSpace());
     dom.smartList.innerHTML = SMART.map((item) => sideItem(
-      { extra: " smart", name: "data-smart", value: item.id, title: item.hint },
+      { extra: " smart", name: "data-smart", value: item.id, title: t(item.hintKey) },
       item.color,
-      item.label,
+      t(item.labelKey),
       list.filter((app) => inSmart(app, item.id)).length,
       state.smartFilter === item.id
     )).join("");
   }
   function renderStats() {
+    // 过滤是全局的：统计也只算当前看得见的应用。
+    const apps = spaceApps(allSpace());
     let total = 0;
-    state.wall.apps.forEach((app) => { total += parseSize(app.size); });
-    dom.sideStats.textContent = "共 " + state.wall.apps.length + " 个应用 · 占用 " + formatBytes(total);
+    apps.forEach((app) => { total += parseSize(app.size); });
+    dom.sideStats.textContent = t("stats", { n: apps.length, size: formatBytes(total) });
   }
   const currentTitle = () => (state.smartFilter ? smartLabel(state.smartFilter) : spaceName(state.currentSpaceId));
   function renderHead(list) {
     const title = currentTitle();
     dom.viewTitle.textContent = title;
     dom.crumb.textContent = title;
-    dom.viewCount.textContent = list.length + " 个应用";
-    if (state.organize) dom.mainHint.textContent = "整理模式 · 点卡片右上角 ✕ 移除";
-    else if (state.currentSpaceId === ALL) dom.mainHint.textContent = "右键更多操作 · 建个空间才能拖拽排序";
-    else dom.mainHint.textContent = "拖拽排序 · 右键更多操作";
+    dom.viewCount.textContent = t("viewCount", { n: list.length });
+    if (state.selection.size) {
+      const known = {};
+      state.wall.apps.forEach((app) => { known[app.id] = true; });
+      Array.from(state.selection).forEach((id) => { if (!known[id]) state.selection.delete(id); });
+    }
+    if (state.organize) dom.mainHint.textContent = t("hintOrganize");
+    else dom.mainHint.textContent = t("hintMain");
   }
   function cardHtml(app) {
     const desc = app.desc ? String(app.desc) : "";
-    let html = '<div class="card" data-id="' + esc(app.id) + '" tabindex="0" draggable="true" role="button"' +
-      ' aria-label="' + esc(app.name) + '" style="--c:' + safeColor(app.color) + '">' +
-      '<span class="badge">' + esc(app.category || "工具") + "</span>";
+    const selected = state.organize && state.selection.has(app.id);
+    let html = '<div class="card' + (selected ? " is-selected" : "") + '" data-id="' + esc(app.id) +
+      '" tabindex="0" draggable="true" role="button" aria-pressed="' + (selected ? "true" : "false") +
+      '" aria-label="' + esc(app.name) + '" style="--c:' + safeColor(app.color) + '">' +
+      '<span class="badge' + (isCli(app) ? " is-cli" : "") + '">' +
+      esc(catLabel(app.category)) + " · " + (isCli(app) ? t("kindCli") : t("kindDesktop")) + "</span>";
     // 整理模式才挂删除钮，平时避免误触。
-    if (state.organize) html += '<button type="button" class="del-btn" data-act="del" title="移除" aria-label="移除">✕</button>';
-    html += '<button type="button" class="edit-btn" data-act="edit" title="编辑用途说明" aria-label="编辑用途说明">✎</button>' +
-      '<div class="card-icon">' + iconInner(app) + "</div>" +
-      '<div class="card-name">' + mark(app.name, state.query) + "</div>" +
+    if (state.organize) html += '<button type="button" class="del-btn" data-act="del" title="' + t("cardRemove") + '" aria-label="' + t("cardRemove") + '">✕</button>';
+    html += '<button type="button" class="edit-btn" data-act="edit" title="' + t("cardEdit") + '" aria-label="' + t("cardEdit") + '">✎</button>' +
+      '<div class="card-icon' + iconClass(app) + '">' + iconInner(app) + "</div>" +
+      '<div class="card-name"><span class="card-name-text">' + mark(app.name, state.query) + "</span>" +
+      (app.version ? '<span class="card-version" title="' + esc(t("cardVersion", { version: app.version })) + '">v' + esc(app.version) + "</span>" : "") +
+      "</div>" +
       '<div class="card-desc' + (desc ? "" : " is-empty") + '">' +
-      (desc ? mark(desc, state.query) : "还没有写用途说明") + "</div>" +
+      (desc ? mark(desc, state.query) : t("cardNoDesc")) + "</div>" +
       '<div class="card-path">' + mark(app.path || "", state.query) + "</div></div>";
     return html;
   }
@@ -279,14 +739,17 @@
     return d > 20 ? "is-warm" : "is-fresh";
   }
   function rowHtml(app) {
-    return '<div class="row' + (app.desc ? "" : " is-empty") + '" data-id="' + esc(app.id) +
+    const selected = state.organize && state.selection.has(app.id);
+    return '<div class="row' + (app.desc ? "" : " is-empty") + (selected ? " is-selected" : "") + '" data-id="' + esc(app.id) +
       '" tabindex="0" draggable="true" role="button" aria-label="' + esc(app.name) +
       '" style="--c:' + safeColor(app.color) + '">' +
-      '<div class="row-icon">' + iconInner(app) + "</div>" +
-      '<div class="row-main"><div class="row-name">' + mark(app.name, state.query) + "</div>" +
-      '<div class="row-desc">' + (app.desc ? mark(app.desc, state.query) : "还没有写用途说明") + "</div></div>" +
+      '<div class="row-icon' + iconClass(app) + '">' + iconInner(app) + "</div>" +
+      '<div class="row-main"><div class="row-name">' + mark(app.name, state.query) +
+      '<span class="kind-tag' + (isCli(app) ? " is-cli" : "") + '">' + (isCli(app) ? t("kindCli") : t("kindDesktop")) + "</span>" +
+      (app.version ? '<span class="kind-tag">v' + esc(app.version) + "</span>" : "") + "</div>" +
+      '<div class="row-desc">' + (app.desc ? mark(app.desc, state.query) : t("cardNoDesc")) + "</div></div>" +
       '<div class="row-path">' + mark(app.path || "", state.query) + "</div>" +
-      '<div class="row-used ' + usedClass(app) + '">' + esc(app.lastUsed || "从未打开") + "</div></div>";
+      '<div class="row-used ' + usedClass(app) + '">' + esc(usageLabel(app)) + "</div></div>";
   }
   function renderGrid(list) {
     dom.grid.classList.toggle("is-list", state.view === "list");
@@ -296,35 +759,133 @@
     dom.grid.innerHTML = list.map(builder).join("");
   }
   function renderEmpty(list) {
-    const hasApps = state.wall.apps.length > 0;
-    const key = String(state.query || "").trim() ? "query" : state.smartFilter ? "smart" : hasApps ? "space" : "blank";
+    const hasVisible = spaceApps(allSpace()).length > 0;
+    const hasAny = state.wall.apps.length > 0;
+    const key = String(state.query || "").trim() ? "query" : state.smartFilter ? "smart" :
+      !hasAny ? "blank" : !hasVisible ? "kind" : "space";
     const copy = {
-      query: ["没有找到匹配的应用", "换个关键词试试，或者清空搜索看全部。"],
-      smart: ["这个分组里还没有应用", "先去用一用它，或者换个分组看看。"],
-      blank: ["墙上还什么都没有", "扫描一个文件夹，把装过的应用摆上来。"],
-      space: ["这个空间还是空的", "右键任意卡片 →「加入空间」，把它放进来。"]
+      query: [t("emptyQueryTitle"), t("emptyQueryText")],
+      smart: [t("emptySmartTitle"), t("emptySmartText")],
+      blank: [t("emptyBlankTitle"), t("emptyBlankText")],
+      kind: [t("emptyKindTitle"), t("emptyKindText")],
+      space: [t("emptySpaceTitle"), t("emptySpaceText")]
     }[key];
     dom.empty.hidden = list.length > 0;
     dom.emptyTitle.textContent = copy[0];
     dom.emptyText.textContent = copy[1];
+    emptyStateKey = key;
+    if (dom.btnEmptyQuery) {
+      dom.btnEmptyQuery.hidden = key !== "query";
+      dom.btnEmptyQuery.textContent = t("emptyClearSearch");
+    }
+    if (dom.btnEmptyReset) {
+      dom.btnEmptyReset.hidden = !(key === "smart" || key === "space" || key === "kind");
+      dom.btnEmptyReset.textContent = t("emptyViewAll");
+    }
+    if (dom.btnEmptyScan) {
+      dom.btnEmptyScan.hidden = key !== "space";
+      dom.btnEmptyScan.textContent = t("emptyScanImport");
+    }
+    const emptyActions = dom.empty ? dom.empty.querySelector(".empty-actions") : null;
+    if (emptyActions) {
+      emptyActions.hidden = !(key === "query" || key === "smart" || key === "space" || key === "kind");
+    }
     syncSeedButton();
   }
   function renderStatus(list) {
-    if (state.organize) dom.statusLeft.textContent = "整理模式 · 点卡片右上角 ✕ 移除，再点「✓ 完成」退出";
-    else if (dragId) dom.statusLeft.textContent = "松手放到目标位置";
-    else dom.statusLeft.textContent = "拖入应用或文件夹即可添加 · 单击卡片查看详情";
-    dom.statusRight.textContent = "已选" + currentTitle() + " " + (list ? list.length : visibleApps().length) + " 个";
+    if (state.organize) dom.statusLeft.textContent = t("statusOrganize");
+    else if (dragId) dom.statusLeft.textContent = dropHint && dropHint.place === "merge"
+      ? t("statusMerging") : t("statusDragging");
+    else dom.statusLeft.textContent = t("statusDefault");
+    const count = list ? list.length : visibleApps().length;
+    const picked = state.organize ? state.selection.size : 0;
+    dom.statusRight.textContent = picked
+      ? t("statusCountSelected", { title: currentTitle(), n: count, picked: picked })
+      : t("statusCount", { title: currentTitle(), n: count });
   }
   function renderChrome() {
+    applyLangChrome();
     const isGrid = state.view === "grid";
     dom.btnGrid.classList.toggle("is-active", isGrid);
     dom.btnGrid.setAttribute("aria-pressed", isGrid ? "true" : "false");
     dom.btnList.classList.toggle("is-active", !isGrid);
     dom.btnList.setAttribute("aria-pressed", isGrid ? "false" : "true");
     dom.btnOrganize.classList.toggle("is-active", state.organize);
-    dom.organizeLabel.textContent = state.organize ? "✓ 完成" : "整理";
+    dom.organizeLabel.textContent = state.organize ? t("organizeDone") : t("organize");
     dom.organizeIcon.textContent = state.organize ? "" : "✎";
+    if (dom.btnClearAll) {
+      // 清空全部常驻底栏：用户问「支持一次全部清除」时不必先想着进整理模式。
+      // 墙上没有卡片时禁用并提示，而不是点了才报错。
+      const total = state.wall ? state.wall.apps.length : 0;
+      dom.btnClearAll.hidden = false;
+      dom.btnClearAll.disabled = total === 0;
+      if (total === 0 && clearAllArmed) disarmClearAll(false);
+      dom.btnClearAll.classList.toggle("is-armed", clearAllArmed && total > 0);
+      if (clearAllArmed) {
+        dom.btnClearAll.textContent = t("clearAllConfirm", { n: total });
+      } else if (dom.btnClearAll.textContent !== t("clearAll")) {
+        dom.btnClearAll.textContent = t("clearAll");
+      }
+    }
+    if (dom.btnSelectAll) {
+      dom.btnSelectAll.hidden = !state.organize;
+      dom.btnSelectAll.textContent = allVisibleSelected() ? t("selectNone") : t("selectAll");
+    }
+    if (dom.btnDeleteSelected) {
+      dom.btnDeleteSelected.hidden = !state.organize;
+      dom.btnDeleteSelected.textContent = t("deleteSelected", { n: state.selection.size });
+      dom.btnDeleteSelected.disabled = state.selection.size === 0;
+    }
     if (dom.search.value !== state.query) dom.search.value = state.query;
+  }
+
+  // 静态骨架的文案统一在这里刷：index.html 里写中文当默认值，切英文时被覆盖。
+  function applyLangChrome() {
+    document.documentElement.setAttribute("lang", lang === "zh" ? "zh-CN" : "en");
+    if (document.title !== t("brand")) document.title = t("brand");
+    if (dom.brandTitle) dom.brandTitle.textContent = t("brand");
+    if (dom.sideBrandTitle) dom.sideBrandTitle.textContent = t("brand");
+    if (dom.sideBrandSub) dom.sideBrandSub.textContent = t("tagline");
+    const scanLabel = '<span aria-hidden="true">📁</span> ' + esc(t("scanBtn"));
+    if (dom.btnScan && dom.btnScan.innerHTML !== scanLabel) dom.btnScan.innerHTML = scanLabel;
+    if (dom.btnScanSide) dom.btnScanSide.textContent = t("scanSideBtn");
+    if (dom.btnTheme) {
+      dom.btnTheme.title = t("themeSwitch");
+      dom.btnTheme.setAttribute("aria-label", t("themeSwitch"));
+    }
+    if (dom.btnSettings) {
+      dom.btnSettings.title = t("settingsBtn");
+      dom.btnSettings.setAttribute("aria-label", t("settingsBtn"));
+    }
+    if (dom.sideSpacesTitle) dom.sideSpacesTitle.textContent = t("spacesTitle");
+    if (dom.sideSmartTitle) dom.sideSmartTitle.textContent = t("smartTitle");
+    if (dom.btnNewSpace) {
+      dom.btnNewSpace.title = t("newSpace");
+      dom.btnNewSpace.setAttribute("aria-label", t("newSpace"));
+    }
+    if (dom.search) {
+      dom.search.placeholder = t("searchPlaceholder");
+      dom.search.setAttribute("aria-label", t("searchPlaceholder"));
+    }
+    if (dom.btnGrid) dom.btnGrid.textContent = t("viewGrid");
+    if (dom.btnList) dom.btnList.textContent = t("viewList");
+    const viewGroup = document.querySelector(".toolbar .view-toggle");
+    if (viewGroup) viewGroup.setAttribute("aria-label", t("viewToggle"));
+    if (dom.dropTitle) dom.dropTitle.textContent = t("dropTitle");
+    if (dom.dropSub) dom.dropSub.textContent = t("dropSub");
+    if (dom.dropHint) dom.dropHint.textContent = t("dropHint");
+    // CSS 里用 content 画的提示文案没法直接翻译，通过自定义属性把当前语言传过去。
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty("--merge-hint", JSON.stringify(t("cardMergeHint")));
+    rootStyle.setProperty("--drop-hint", JSON.stringify(t("dropHereHint")));
+  }
+  function setLang(next) {
+    lang = next === "en" ? "en" : "zh";
+    try { localStorage.setItem(LANG_KEY, lang); } catch (err) { /* 隐私模式下不持久化，不影响使用 */ }
+    applyTheme();
+    applyLangChrome();
+    if (modalEl) openSettings();
+    else scheduleRender();
   }
 
   // ---------- 主题 ----------
@@ -343,7 +904,16 @@
     }
     const icon = theme === "dark" ? "🌙" : theme === "light" ? "☀️" : "🖥";
     if (dom.btnTheme.textContent !== icon) dom.btnTheme.textContent = icon;
-    dom.btnTheme.title = "主题：" + (theme === "dark" ? "深色" : theme === "light" ? "浅色" : "跟随系统");
+    const name = t({ dark: "themeDark", light: "themeLight", system: "themeSystem" }[theme] || "themeSystem");
+    dom.btnTheme.title = t("themeTitle", { name: name });
+  }
+  function syncLangPicks() {
+    if (!modalEl) return;
+    modalEl.querySelectorAll("[data-lang-pick]").forEach((btn) => {
+      const on = btn.getAttribute("data-lang-pick") === lang;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
   }
   function syncThemePicks() {
     if (!modalEl) return;
@@ -357,9 +927,29 @@
     if (!modalEl) return;
     const btn = modalEl.querySelector("[data-snap-toggle]");
     if (!btn) return;
-    btn.textContent = state.snapEnabled ? "开启" : "关闭";
+    btn.textContent = state.snapEnabled ? t("settingsOn") : t("settingsOff");
     btn.classList.toggle("is-active", state.snapEnabled);
     btn.setAttribute("aria-pressed", state.snapEnabled ? "true" : "false");
+  }
+  function syncKindPicks() {
+    if (!modalEl) return;
+    modalEl.querySelectorAll("[data-kind-filter]").forEach((btn) => {
+      const on = btn.getAttribute("data-kind-filter") === state.kindFilter;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+  function setKindFilter(value) {
+    if (["all", "desktop", "cli"].indexOf(value) < 0) return;
+    Promise.resolve(window.bridge.setAppKindFilter(value))
+      .then((settings) => {
+        state.kindFilter = (settings && settings.appKindFilter) || value;
+        syncKindPicks();
+        scheduleRender();
+        const label = { all: "kindAll", desktop: "kindOnlyDesktop", cli: "kindOnlyCli" }[state.kindFilter];
+        toast(t(label));
+      })
+      .catch((err) => toast(errText(err), true));
   }
   function setTheme(theme) {
     if (!state.wall) return;
@@ -396,7 +986,7 @@
     } catch (err) {
       if (before) state.wall = before;
       scheduleRender();
-      toast("保存失败：" + errText(err), true);
+      toast(t("saveFailed", { msg: errText(err) }), true);
       return false;
     }
   }
@@ -414,14 +1004,14 @@
       const wall = await window.bridge.launchApp(app.id);
       if (wall && Array.isArray(wall.apps)) state.wall = normalizeWall(wall);
       scheduleRender();
-      toast("已启动 " + app.name);
+      toast(t(isCli(app) ? "launchedCli" : "launched", { name: app.name }));
     } catch (err) {
       toast(errText(err), true);
     }
   }
   async function revealApp(app) {
     if (!app || !window.bridge) return;
-    if (!app.path) { toast("这个应用没有记录安装位置", true); return; }
+    if (!app.path) { toast(t("noLocation"), true); return; }
     try {
       await window.bridge.revealApp(app.path);
     } catch (err) {
@@ -442,7 +1032,9 @@
       if (idx >= 0) target.items.splice(idx, 1);
       else target.items.push(appId);
     });
-    toast(wasIn ? "已从「" + space.name + "」移出" : "已加入「" + space.name + "」");
+    toast(wasIn
+      ? t("memberRemoved", { name: spaceLabel(space) })
+      : t("memberAdded", { name: spaceLabel(space) }));
   }
   async function removeFromSpace(spaceId, appId) {
     const space = findSpace(spaceId);
@@ -450,7 +1042,7 @@
     await commit((wall) => {
       const target = wall.spaces.find((s) => s.id === spaceId);
       if (target && Array.isArray(target.items)) target.items = target.items.filter((id) => id !== appId);
-    }, { toast: "已从「" + space.name + "」移除" });
+    }, { toast: t("spaceRemoved", { name: spaceLabel(space) }) });
   }
   async function deleteApp(appId) {
     const app = findApp(appId);
@@ -462,7 +1054,35 @@
       wall.spaces.forEach((space) => {
         if (Array.isArray(space.items)) space.items = space.items.filter((id) => id !== appId);
       });
-    }, { toast: "已从墙上删除「" + name + "」" });
+    }, { toast: t("deletedOne", { name: name }) });
+    state.selection.delete(appId);
+  }
+
+  // 整理模式的全选 + 批量删除：一次只写一次盘，只动墙上的记录。
+  async function deleteSelected() {
+    const ids = Array.from(state.selection);
+    if (!ids.length) return;
+    await commit((wall) => {
+      wall.apps = wall.apps.filter((app) => ids.indexOf(app.id) < 0);
+      wall.spaces.forEach((space) => {
+        if (Array.isArray(space.items)) space.items = space.items.filter((id) => ids.indexOf(id) < 0);
+      });
+    }, { toast: t("deletedMany", { n: ids.length }) });
+    state.selection.clear();
+    scheduleRender();
+  }
+
+  // 一次清掉墙上所有卡片：只改 apps.json，不动系统里的应用或文件。
+  function clearWall() {
+    if (!state.wall || !state.wall.apps.length) {
+      toast(t("wallEmpty"), true);
+      return Promise.resolve(false);
+    }
+    state.selection.clear();
+    return commit((wall) => {
+      wall.apps = [];
+      wall.spaces.forEach((space) => { if (Array.isArray(space.items)) space.items = []; });
+    }, { toast: t("wallCleared") });
   }
 
   // 删除语义统一在这里：自定义空间 = 移出空间；「全部应用」= 真删卡片。
@@ -493,8 +1113,8 @@
     const wrap = document.createElement("div");
     wrap.className = "desc-edit";
     wrap.innerHTML = '<textarea class="desc-input" rows="2" maxlength="' + LIMIT +
-      '" placeholder="这个应用是干什么用的？"></textarea>' +
-      '<div class="desc-meta"><span class="desc-hint">Enter 保存 · Shift+Enter 换行 · Esc 取消</span>' +
+      '" placeholder="' + esc(t("descPlaceholder")) + '"></textarea>' +
+      '<div class="desc-meta"><span class="desc-hint">' + esc(t("descHintInline")) + "</span>" +
       '<span class="desc-count">0/' + LIMIT + "</span></div>";
     const input = wrap.querySelector(".desc-input");
     input.value = app.desc || "";
@@ -509,7 +1129,7 @@
       const value = save ? input.value.slice(0, LIMIT).trim() : app.desc || "";
       const descEl = document.createElement("div");
       descEl.className = "card-desc" + (value ? "" : " is-empty");
-      descEl.innerHTML = value ? mark(value, state.query) : "还没有写用途说明";
+      descEl.innerHTML = value ? mark(value, state.query) : esc(t("cardNoDesc"));
       wrap.replaceWith(descEl);
       if (!save || value === (app.desc || "")) return;
       // 交给 commit：乐观更新 + 失败回滚，重绘会把真实状态显示出来。
@@ -544,31 +1164,34 @@
   function openDetail(appId) {
     const app = findApp(appId);
     if (!app) return;
-    const facts = [["安装位置", app.path], ["可执行文件", app.exec], ["最近使用", app.lastUsed || "从未打开"]]
-      .map(([label, value]) => "<div><span>" + label + "</span><code>" + esc(value || "—") + "</code></div>").join("");
+    const facts = [[t("detailType"), isCli(app) ? t("kindCliApp") : t("kindDesktopApp")],
+      [t("detailPath"), app.path], [t("detailExec"), app.exec],
+      [t("detailVersion"), app.version ? "v" + app.version : ""],
+      [t("detailUsed"), usageLabel(app)]]
+      .map(([label, value]) => "<div><span>" + esc(label) + "</span><code>" + esc(value || "—") + "</code></div>").join("");
     const el = openModal('<div class="modal"><div class="modal-head"><div class="detail-head">' +
-      '<div class="detail-icon">' + iconInner(app) + "</div>" +
-      '<div class="detail-meta"><strong>' + esc(app.name) + "</strong><span>" + esc(app.category || "工具") +
-      " · 已安装 · " + esc(app.size || "—") + "</span></div></div>" +
-      '<button type="button" class="modal-x" aria-label="关闭">✕</button></div><div class="modal-body">' +
+      '<div class="detail-icon' + iconClass(app) + '">' + iconInner(app) + "</div>" +
+      '<div class="detail-meta"><strong>' + esc(app.name) + "</strong><span>" + esc(catLabel(app.category)) +
+      " · " + esc(t("notInstalledNote")) + " · " + esc(app.size || "—") + "</span></div></div>" +
+      '<button type="button" class="modal-x" aria-label="' + esc(t("close")) + '">✕</button></div><div class="modal-body">' +
       '<div class="detail-desc"><textarea class="desc-input" rows="3" maxlength="' + LIMIT +
-      '" placeholder="这个应用是干什么用的？"></textarea>' +
-      '<div class="desc-meta"><span class="desc-hint">一句话说清用途，下次别忘</span>' +
+      '" placeholder="' + esc(t("descPlaceholder")) + '"></textarea>' +
+      '<div class="desc-meta"><span class="desc-hint">' + esc(t("descHintDetail")) + "</span>" +
       '<span class="desc-count">0/' + LIMIT + '</span></div></div><div class="detail-facts">' + facts + "</div></div>" +
-      '<div class="modal-foot"><button type="button" class="btn primary" data-act="launch">打开应用</button>' +
-      '<button type="button" class="btn ghost" data-act="reveal">在文件夹中显示</button>' +
-      '<button type="button" class="btn ghost" data-act="save">保存</button></div></div>');
+      '<div class="modal-foot"><button type="button" class="btn primary" data-act="launch">' + esc(launchLabel(app)) + '</button>' +
+      '<button type="button" class="btn ghost" data-act="reveal">' + esc(t("reveal")) + '</button>' +
+      '<button type="button" class="btn ghost" data-act="save">' + esc(t("save")) + "</button></div>");
     wireClose(el);
     const input = el.querySelector(".desc-input");
     input.value = app.desc || "";
     bindLimit(input, el.querySelector(".desc-count"));
     const saveDesc = () => {
       const value = input.value.slice(0, LIMIT).trim();
-      if (value === (app.desc || "")) { toast("没有要保存的改动"); return; }
+      if (value === (app.desc || "")) { toast(t("noChange")); return; }
       // 先同步本地再落盘：连着点两次「保存」时，第二次的比对才拿得到新值。
       app.desc = value;
       patchDesc(app, value);
-      toast("用途说明已保存");
+      toast(t("descSaved"));
     };
     el.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-act]");
@@ -599,7 +1222,7 @@
     const customs = state.wall.spaces.filter((s) => s.id !== ALL);
     let sub = "";
     if (!customs.length) {
-      sub = '<div class="ctx-item" aria-disabled="true" style="opacity:.5">还没有空间，先点左栏 ＋</div>';
+      sub = '<div class="ctx-item" aria-disabled="true" style="opacity:.5">' + esc(t("ctxNoSpaces")) + "</div>";
     } else {
       customs.forEach((s) => {
         const has = Array.isArray(s.items) && s.items.indexOf(appId) >= 0;
@@ -608,14 +1231,14 @@
       });
     }
     dom.menuRoot.innerHTML = '<div class="ctx" role="menu">' +
-      '<div class="ctx-item" data-act="edit">编辑用途说明</div>' +
-      '<div class="ctx-item" data-act="launch">打开应用</div>' +
-      '<div class="ctx-item" data-act="reveal">在文件夹中显示</div>' +
-      '<div class="ctx-item has-sub" data-act="sub">加入空间<span class="ctx-arrow" aria-hidden="true">▸</span>' +
+      '<div class="ctx-item" data-act="edit">' + esc(t("ctxEdit")) + "</div>" +
+      '<div class="ctx-item" data-act="launch">' + esc(launchLabel(app)) + "</div>" +
+      '<div class="ctx-item" data-act="reveal">' + esc(t("ctxReveal")) + '</div>' +
+      '<div class="ctx-item has-sub" data-act="sub">' + esc(t("ctxAddSpace")) + '<span class="ctx-arrow" aria-hidden="true">▸</span>' +
       '<div class="ctx-sub">' + sub + "</div></div>" +
       '<div class="ctx-item" data-act="unlink"' + (inCustom ? "" : ' aria-disabled="true" style="opacity:.45"') +
-      ">从当前空间移除</div>" +
-      '<div class="ctx-item danger" data-act="delete">删除</div></div>';
+      ">" + esc(t("ctxRemoveSpace")) + "</div>" +
+      '<div class="ctx-item danger" data-act="delete">' + esc(t("ctxDelete")) + "</div></div>";
     menuEl = dom.menuRoot.firstElementChild;
     // 定位钳制：菜单贴边会溢出窗口，量一次尺寸再夹回可视区。
     menuEl.style.position = "fixed";
@@ -643,44 +1266,52 @@
       else if (act === "unlink") {
         closeMenu();
         if (inCustom) removeFromSpace(space.id, appId);
-        else toast("「全部应用」里不能移除，先建一个空间", true);
+        else toast(t("ctxAllSpaceLocked"), true);
       } else if (act === "delete") {
         // 内联二次确认：第一次点击把文案换成问句，第二次才真删。
         if (item.getAttribute("data-confirm") === "1") { closeMenu(); removeSmart(appId); }
         else {
           item.setAttribute("data-confirm", "1");
-          item.textContent = "确认删除 " + app.name + "？";
+          item.textContent = t("ctxDeleteConfirm", { name: app.name });
         }
       }
     });
   }
 
   // ---------- 空间 ----------
-  function openNewSpace() {
-    const el = openModal('<div class="modal"><div class="modal-head"><strong>新建空间</strong>' +
-      '<button type="button" class="modal-x" aria-label="关闭">✕</button></div>' +
+  // preset 用于「拖两张卡片组合」：预填名称并直接带上成员。
+  function openNewSpace(preset) {
+    const seed = preset || {};
+    const seedItems = Array.isArray(seed.items) ? seed.items.slice() : [];
+    const title = seedItems.length ? t("groupSpace") : t("newSpace");
+    const el = openModal('<div class="modal"><div class="modal-head"><strong>' + esc(title) + '</strong>' +
+      '<button type="button" class="modal-x" aria-label="' + esc(t("close")) + '">✕</button></div>' +
       '<div class="modal-body">' +
-      '<input class="input" id="spaceNameInput" type="text" maxlength="24" placeholder="比如：设计战场" spellcheck="false">' +
-      '<p style="margin:10px 0 0;opacity:.65;font-size:12px">空间只是一组引用，删空间不会删应用。</p></div>' +
-      '<div class="modal-foot"><button type="button" class="btn ghost" data-act="cancel">取消</button>' +
-      '<button type="button" class="btn primary" data-act="create">创建</button></div></div>');
+      '<input class="input" id="spaceNameInput" type="text" maxlength="24" placeholder="' + esc(t("spacePlaceholder")) + '" spellcheck="false">' +
+      '<p style="margin:10px 0 0;opacity:.65;font-size:12px">' + esc(t("spaceNote")) + '</p></div>' +
+      '<div class="modal-foot"><button type="button" class="btn ghost" data-act="cancel">' + esc(t("cancel")) + '</button>' +
+      '<button type="button" class="btn primary" data-act="create">' + esc(t("create")) + '</button></div></div>');
     wireClose(el);
     const input = el.querySelector("#spaceNameInput");
+    input.value = seed.name ? String(seed.name).slice(0, 24) : "";
     input.focus();
+    input.select();
     const create = async () => {
       const name = input.value.trim();
-      if (!name) { toast("空间得有个名字", true); input.focus(); return; }
+      if (!name) { toast(t("spaceNeedName"), true); input.focus(); return; }
       // 老 webview 没有 randomUUID 也得能建空间。
       const id = window.crypto && typeof window.crypto.randomUUID === "function"
         ? "sp-" + window.crypto.randomUUID() : "sp-" + Date.now();
       const color = paletteColor(name);
       closeModal();
-      const ok = await commit((wall) => { wall.spaces.push({ id: id, name: name, color: color, items: [] }); });
+      const ok = await commit((wall) => { wall.spaces.push({ id: id, name: name, color: color, items: seedItems.slice() }); });
       if (!ok) return;
       state.currentSpaceId = id;
       state.smartFilter = null;
       scheduleRender();
-      toast("空间「" + name + "」建好了，右键卡片往里面加");
+      toast(seedItems.length
+        ? t("spaceSeeded", { n: seedItems.length, name: name })
+        : t("spaceCreated", { name: name }));
     };
     el.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-act]");
@@ -696,36 +1327,58 @@
     state.currentSpaceId = spaceId;
     // 换空间就清掉智能分组，否则「工作台 ∩ 几乎忘了」可能空得莫名其妙。
     state.smartFilter = null;
+    // 跨空间的多选没有意义，顺手清掉，免得删到别处看不见的卡片。
+    state.selection.clear();
     scheduleRender();
   }
   function toggleSmart(key) {
     // 再点一次已选中的分组 = 取消，回到全部。
     state.smartFilter = state.smartFilter === key ? null : key;
+    state.selection.clear();
     scheduleRender();
   }
 
   // ---------- 排序拖拽 ----------
-  function reorder(sourceId, targetId) {
-    if (state.currentSpaceId === ALL) {
-      // 「全部应用」没有 items，本来就没顺序可调。
-      toast("「全部应用」不能排序，建一个空间再拖");
+  // 把 list 里的 source 移到 target 的前面/后面；list 的元素可以是 App 也可以是 id 字符串。
+  function moveInList(list, sourceId, targetId, place, idOf) {
+    const from = list.findIndex((item) => idOf(item) === sourceId);
+    if (from < 0) return;
+    const moved = list.splice(from, 1)[0];
+    let to = list.findIndex((item) => idOf(item) === targetId);
+    if (to < 0) {
+      list.splice(from, 0, moved); // 目标不见了：原样放回，别把卡片吞掉
       return;
     }
+    if (place === "after") to += 1;
+    list.splice(to, 0, moved);
+  }
+  // 任意空间都能排序：「全部应用」按 wall.apps 的顺序，自建空间按 items 的顺序。
+  function reorder(sourceId, targetId, place) {
     const space = currentSpace();
     if (!space) return;
     commit((wall) => {
+      if (space.id === ALL) {
+        moveInList(wall.apps, sourceId, targetId, place, (app) => app.id);
+        return;
+      }
       const target = wall.spaces.find((s) => s.id === space.id);
       if (!target) return;
       if (!Array.isArray(target.items)) target.items = [];
-      const from = target.items.indexOf(sourceId);
-      const to = target.items.indexOf(targetId);
-      if (from < 0 || to < 0 || from === to) return;
-      target.items.splice(from, 1);
-      target.items.splice(to, 0, sourceId);
+      moveInList(target.items, sourceId, targetId, place, (id) => id);
     });
   }
+  // 拖到另一张卡片中间 = 组合成一个新空间（像手机上把两个图标拖到一起成文件夹）。
+  // 名称交给用户填，默认用被压住那张卡片的名字，回车即可。
+  function groupApps(sourceId, targetId) {
+    const source = findApp(sourceId);
+    const target = findApp(targetId);
+    if (!source || !target) return;
+    openNewSpace({ name: target.name, items: [targetId, sourceId] });
+  }
   function clearDropTargets() {
-    dom.grid.querySelectorAll(".drop-target").forEach((el) => el.classList.remove("drop-target"));
+    dom.grid.querySelectorAll(".drop-target, .is-merge").forEach((el) => {
+      el.classList.remove("drop-target", "is-merge", "is-before", "is-after");
+    });
   }
   function clearDragging() {
     dom.grid.querySelectorAll(".is-dragging").forEach((el) => el.classList.remove("is-dragging"));
@@ -735,6 +1388,7 @@
       setTimeout(() => { justDragged = false; }, 250);
     }
     dragId = null;
+    dropHint = null;
     clearDropTargets();
     renderStatus();
   }
@@ -742,6 +1396,23 @@
   // ---------- 拖放导入 ----------
   const showOverlay = () => { if (dom.dropOverlay) dom.dropOverlay.hidden = false; };
   const hideOverlay = () => { if (dom.dropOverlay) dom.dropOverlay.hidden = true; };
+  // 新卡片像手机上刚装好的 App 一样闪一下，并滚到第一张，用户立刻知道它落在哪。
+  function flashNewCards(ids) {
+    if (!Array.isArray(ids) || !ids.length) return;
+    if (newCardTimer) window.clearTimeout(newCardTimer);
+    window.requestAnimationFrame(() => {
+      const nodes = ids
+        .map((id) => dom.grid.querySelector('[data-id="' + id + '"]'))
+        .filter(Boolean);
+      if (!nodes.length) return;
+      nodes.forEach((node) => node.classList.add("is-new"));
+      try { nodes[0].scrollIntoView({ behavior: "smooth", block: "center" }); } catch (err) { /* 旧 webview 不支持 */ }
+      newCardTimer = window.setTimeout(() => {
+        nodes.forEach((node) => node.classList.remove("is-new"));
+        newCardTimer = 0;
+      }, 3200);
+    });
+  }
   const spaceTargetId = () => (state.currentSpaceId === ALL ? null : state.currentSpaceId);
   function hasFiles(e) {
     const dt = e && e.dataTransfer;
@@ -750,26 +1421,39 @@
     return false;
   }
   async function importDropped(paths) {
-    if (!paths || !paths.length) return;
+    if (!paths || !paths.length) {
+      toast(t("dropNoPath"), true);
+      return;
+    }
     try {
       const hits = await window.bridge.scanDropped(paths);
-      if (!hits || !hits.length) { toast("这里没找到应用", true); return; }
+      if (!hits || !hits.length) { toast(t("dropNothing"), true); return; }
       const result = await window.bridge.importApps(hits, spaceTargetId());
       if (result && result.wall && Array.isArray(result.wall.apps)) state.wall = normalizeWall(result.wall);
       scheduleRender();
-      toast("已加入 " + (result ? result.added : hits.length) + " 个，跳过 " +
-        (result ? result.skipped : 0) + " 个已在墙上的");
+      const hidden = state.kindFilter !== "all" && hits.some((hit) =>
+        (hit.kind === "cli" ? "cli" : "desktop") !== state.kindFilter);
+      flashNewCards(result && result.freshIds);
+      toast(t("imported", {
+        added: result ? result.added : hits.length,
+        skipped: result ? result.skipped : 0
+      }) + (hidden ? t("importedHidden") : ""));
     } catch (err) {
       toast(errText(err), true);
     }
   }
   function bindDrop() {
+    // 拖到窗口时主区高亮成落点，松手后落点上的新卡片再闪一下。
+    const setDropHover = (on) => {
+      if (on) showOverlay(); else hideOverlay();
+      if (dom.grid) dom.grid.classList.toggle("is-drop-target", on);
+    };
     // 原生（Tauri）：能拿真实路径，走 scanDropped → importApps。
     if (window.bridge && typeof window.bridge.onDragDrop === "function") {
       window.bridge.onDragDrop({
-        enter: showOverlay,
-        leave: hideOverlay,
-        drop: (paths) => { hideOverlay(); importDropped(paths); }
+        enter: () => setDropHover(true),
+        leave: () => setDropHover(false),
+        drop: (paths) => { setDropHover(false); importDropped(paths); }
       });
     }
     // 浏览器预览只有 HTML5 DnD，拿不到路径，只能做视觉反馈 + 一句提示。
@@ -778,7 +1462,7 @@
     document.addEventListener("dragenter", (e) => {
       if (!hasFiles(e)) return;
       dragDepth += 1;
-      showOverlay();
+      setDropHover(true);
     });
     document.addEventListener("dragover", (e) => {
       if (!hasFiles(e)) return;
@@ -787,14 +1471,14 @@
     document.addEventListener("dragleave", (e) => {
       if (!hasFiles(e)) return;
       dragDepth = Math.max(0, dragDepth - 1);
-      if (dragDepth === 0) hideOverlay();
+      if (dragDepth === 0) setDropHover(false);
     });
     document.addEventListener("drop", (e) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
       dragDepth = 0;
-      hideOverlay();
-      if (!window.bridge.isTauri) toast("拖入导入要在桌面应用里用，浏览器预览拿不到真实路径", true);
+      setDropHover(false);
+      if (!window.bridge.isTauri) toast(t("dropPreviewOnly"), true);
     });
   }
 
@@ -808,9 +1492,9 @@
     const summary = modalEl.querySelector("#scanSummary");
     const importBtn = modalEl.querySelector('[data-act="import"]');
     const picked = scanState.selected.size;
-    if (summary) summary.textContent = "找到 " + scanState.hits.length + " 个应用，已选 " + picked + " 个";
+    if (summary) summary.textContent = t("scanSummary", { found: scanState.hits.length, picked: picked });
     if (importBtn) {
-      importBtn.textContent = "加入应用墙（" + picked + "）";
+      importBtn.textContent = t("scanImport", { n: picked });
       importBtn.disabled = picked === 0 || scanState.busy;
     }
   }
@@ -821,12 +1505,12 @@
     // 空/加载态也复用 .scan-row，不发明新类名。
     if (scanState.busy && !scanState.hits.length) {
       listEl.innerHTML = '<div class="scan-row"><span class="scan-main">' +
-        '<span class="scan-name">扫描中…</span></span></div>';
+        '<span class="scan-name">' + esc(t("scanning")) + '</span></span></div>';
       return;
     }
     if (!scanState.hits.length) {
-      listEl.innerHTML = '<div class="scan-row"><span class="scan-main"><span class="scan-name">还没有结果</span>' +
-        '<span class="scan-path">填个路径或点「选择文件夹…」，然后点扫描</span></span></div>';
+      listEl.innerHTML = '<div class="scan-row"><span class="scan-main"><span class="scan-name">' + esc(t("scanEmpty")) + "</span>" +
+        '<span class="scan-path">' + esc(t("scanEmptyHint")) + '</span></span></div>';
       return;
     }
     listEl.innerHTML = scanState.hits.map((hit, index) => {
@@ -835,27 +1519,31 @@
       return '<label class="scan-row' + (known ? " is-known" : "") + '">' +
         '<input type="checkbox" class="scan-check" data-idx="' + index + '"' +
         (checked ? " checked" : "") + (known ? " disabled" : "") + ">" +
-        '<span class="scan-icon">' + iconInner(hit) + "</span>" +
-        '<span class="scan-main"><span class="scan-name">' + esc(hit.name) + "</span>" +
+        '<span class="scan-icon' + iconClass(hit) + '">' + iconInner(hit) + "</span>" +
+        '<span class="scan-main"><span class="scan-name">' + esc(hit.name) +
+        '<span class="kind-tag' + (hit.kind === "cli" ? " is-cli" : "") + '">' +
+        esc(hit.kind === "cli" ? t("kindCli") : t("kindDesktop")) + "</span>" +
+        (hit.version ? '<span class="kind-tag">v' + esc(hit.version) + "</span>" : "") + "</span>" +
         '<span class="scan-path">' + esc(hit.path || "") + "</span></span>" +
         '<span class="scan-size">' + esc(hit.size || "—") + "</span>" +
-        (known ? '<span class="scan-known">已在墙上</span>' : "") + "</label>";
+        (known ? '<span class="scan-known">' + esc(t("scanKnown")) + "</span>" : "") + "</label>";
     }).join("");
     updateScanSummary();
   }
   function openScan() {
     scanState = { hits: [], selected: new Set(), busy: false };
-    const el = openModal('<div class="modal wide"><div class="modal-head"><strong>扫描文件夹</strong>' +
-      '<button type="button" class="modal-x" aria-label="关闭">✕</button></div><div class="modal-body">' +
-      '<p style="margin:0 0 12px;opacity:.7;font-size:13px">填一个目录扫描其中的应用；留空则扫系统默认的应用目录。</p>' +
+    const el = openModal('<div class="modal wide"><div class="modal-head"><strong>' + esc(t("scanTitle")) + '</strong>' +
+      '<button type="button" class="modal-x" aria-label="' + esc(t("close")) + '">✕</button></div><div class="modal-body">' +
+      '<p style="margin:0 0 6px;opacity:.7;font-size:13px">' + esc(t("scanIntro")) + "</p>" +
+      '<p style="margin:0 0 12px;opacity:.5;font-size:11.5px">' + esc(t("scanSkipNote")) + "</p>" +
       '<div class="scan-form"><input class="input" id="scanPath" type="text" spellcheck="false" ' +
-      'placeholder="/Applications（留空 = 系统默认目录）">' +
-      '<button type="button" class="btn ghost" data-act="pick">选择文件夹…</button>' +
-      '<button type="button" class="btn primary" data-act="scan">扫描</button></div>' +
+      'placeholder="' + esc(t("scanPlaceholder")) + '">' +
+      '<button type="button" class="btn ghost" data-act="pick">' + esc(t("scanPick")) + '</button>' +
+      '<button type="button" class="btn primary" data-act="scan">' + esc(t("scanRun")) + '</button></div>' +
       '<div class="scan-list" id="scanList"></div></div><div class="modal-foot">' +
-      '<div class="scan-summary" id="scanSummary">找到 0 个应用，已选 0 个</div>' +
-      '<button type="button" class="btn ghost" data-act="cancel">取消</button>' +
-      '<button type="button" class="btn primary" data-act="import" disabled>加入应用墙（0）</button></div></div>');
+      '<div class="scan-summary" id="scanSummary">' + esc(t("scanSummary", { found: 0, picked: 0 })) + '</div>' +
+      '<button type="button" class="btn ghost" data-act="cancel">' + esc(t("cancel")) + '</button>' +
+      '<button type="button" class="btn primary" data-act="import" disabled>' + esc(t("scanImport", { n: 0 })) + '</button></div></div>');
     wireClose(el);
     const pathInput = el.querySelector("#scanPath");
     const scanBtn = el.querySelector('[data-act="scan"]');
@@ -865,7 +1553,7 @@
       if (scanState.busy) return;
       scanState.busy = true;
       scanBtn.disabled = true;
-      scanBtn.textContent = "扫描中…";
+      scanBtn.textContent = t("scanning");
       renderScanList();
       try {
         // 空路径交给后端走默认目录（scan_folder 的 path:null 分支）。
@@ -881,7 +1569,7 @@
       } finally {
         scanState.busy = false;
         scanBtn.disabled = false;
-        scanBtn.textContent = "扫描";
+        scanBtn.textContent = t("scanRun");
         renderScanList();
       }
     };
@@ -892,14 +1580,17 @@
       scanState.selected.forEach((index) => { if (scanState.hits[index]) picked.push(scanState.hits[index]); });
       const importBtn = el.querySelector('[data-act="import"]');
       importBtn.disabled = true;
-      importBtn.textContent = "加入中…";
+      importBtn.textContent = t("scanImporting");
       try {
         const result = await window.bridge.importApps(picked, spaceTargetId());
         if (result && result.wall && Array.isArray(result.wall.apps)) state.wall = normalizeWall(result.wall);
         scheduleRender();
         closeModal();
-        toast("已加入 " + (result ? result.added : 0) + " 个，跳过 " +
-          (result ? result.skipped : 0) + " 个已在墙上的");
+        flashNewCards(result && result.freshIds);
+        toast(t("imported", {
+          added: result ? result.added : 0,
+          skipped: result ? result.skipped : 0
+        }));
       } catch (err) {
         importBtn.disabled = false;
         updateScanSummary();
@@ -912,7 +1603,7 @@
       if (!btn) return;
       const act = btn.getAttribute("data-act");
       if (act === "pick") {
-        if (!window.bridge.isTauri) { toast("浏览器预览没有目录选择器，请在桌面应用里用", true); return; }
+        if (!window.bridge.isTauri) { toast(t("pickerPreviewOnly"), true); return; }
         window.bridge.pickFolder()
           .then((folder) => { if (folder) pathInput.value = folder; })
           .catch((err) => toast(errText(err), true));
@@ -937,41 +1628,62 @@
 
   // ---------- 设置 ----------
   function openSettings() {
-    const el = openModal('<div class="modal"><div class="modal-head"><strong>设置</strong>' +
-      '<button type="button" class="modal-x" aria-label="关闭">✕</button></div>' +
+    const el = openModal('<div class="modal"><div class="modal-head"><strong>' + esc(t("settingsTitle")) + '</strong>' +
+      '<button type="button" class="modal-x" aria-label="' + esc(t("close")) + '">✕</button></div>' +
       '<div class="modal-body"><div class="detail-facts">' +
-      '<div><span>数据文件</span><code id="setDataPath">读取中…</code></div>' +
-      "<div><span>应用总数</span><code>" + state.wall.apps.length + " 个</code></div></div>" +
+      '<div><span>' + esc(t("settingsDataFile")) + '</span><code id="setDataPath">' + esc(t("settingsLoading")) + '</code></div>' +
+      '<div><span>' + esc(t("settingsApps")) + '</span><code>' +
+      esc(t("settingsCount", { visible: spaceApps(allSpace()).length, total: state.wall.apps.length })) +
+      '</code></div>' +
+      '<div><span>' + esc(t("appVersionLabel")) + '</span><code id="setAppVersion">' +
+      esc(appVersionText || t("settingsLoading")) + '</code></div></div>' +
       '<div style="display:flex;gap:12px;align-items:center;margin-top:16px">' +
-      '<span style="font-size:12px;opacity:.65">主题</span>' +
-      '<div class="view-toggle" role="group" aria-label="主题选择">' +
-      '<button type="button" class="seg" data-theme-pick="dark">深色</button>' +
-      '<button type="button" class="seg" data-theme-pick="light">浅色</button>' +
-      '<button type="button" class="seg" data-theme-pick="system">跟随系统</button></div></div>' +
+      '<span style="font-size:12px;opacity:.65">' + esc(t("settingsLanguage")) + '</span>' +
+      '<div class="view-toggle" role="group" aria-label="' + esc(t("settingsLanguage")) + '">' +
+      '<button type="button" class="seg" data-lang-pick="zh">中文</button>' +
+      '<button type="button" class="seg" data-lang-pick="en">English</button></div></div>' +
+      '<div style="display:flex;gap:12px;align-items:center;margin-top:12px">' +
+      '<span style="font-size:12px;opacity:.65">' + esc(t("settingsTheme")) + '</span>' +
+      '<div class="view-toggle" role="group" aria-label="' + esc(t("settingsTheme")) + '">' +
+      '<button type="button" class="seg" data-theme-pick="dark">' + esc(t("themeDark")) + '</button>' +
+      '<button type="button" class="seg" data-theme-pick="light">' + esc(t("themeLight")) + '</button>' +
+      '<button type="button" class="seg" data-theme-pick="system">' + esc(t("themeSystem")) + '</button></div></div>' +
+      '<div style="display:flex;gap:12px;align-items:center;margin-top:12px;flex-wrap:wrap">' +
+      '<span style="font-size:12px;opacity:.65">' + esc(t("settingsShow")) + '</span>' +
+      '<div class="view-toggle" role="group" aria-label="' + esc(t("settingsShow")) + '">' +
+      '<button type="button" class="seg" data-kind-filter="desktop">' + esc(t("settingsDesktop")) + '</button>' +
+      '<button type="button" class="seg" data-kind-filter="cli">' + esc(t("settingsCli")) + '</button>' +
+      '<button type="button" class="seg" data-kind-filter="all">' + esc(t("settingsBoth")) + '</button></div>' +
+      '<span style="font-size:11px;opacity:.55">' + esc(t("settingsShowNote")) + '</span></div>' +
       // 浏览器预览没有真实窗口，这个开关对预览没意义，直接不显示。
       (window.bridge && window.bridge.isTauri ?
         '<div style="display:flex;gap:12px;align-items:center;margin-top:12px">' +
-        '<span style="font-size:12px;opacity:.65">吸顶隐藏</span>' +
+        '<span style="font-size:12px;opacity:.65">' + esc(t("settingsSnap")) + '</span>' +
         '<button type="button" class="seg" data-snap-toggle></button>' +
-        '<span style="font-size:11px;opacity:.55">拖到屏幕顶部自动收起，鼠标靠近再出现</span></div>' : '') +
+        '<span style="font-size:11px;opacity:.55">' + esc(t("settingsSnapNote")) + '</span></div>' : '') +
       '</div>' +
-      '<div class="modal-foot"><button type="button" class="btn danger" data-act="clear">清空墙面</button>' +
-      '<button type="button" class="btn ghost" data-act="close">关闭</button></div></div>');
+      // 清空整面墙属于「整理」动作，放在整理模式的底栏，不塞进设置。
+      '<div class="modal-foot"><button type="button" class="btn ghost" data-act="close">' + esc(t("close")) + '</button></div></div>');
     wireClose(el);
+    syncLangPicks();
     syncThemePicks();
+    syncKindPicks();
     syncSnapToggle();
     const pathEl = el.querySelector("#setDataPath");
     if (!window.bridge || !window.bridge.isTauri) {
-      pathEl.textContent = "浏览器预览：localStorage";
+      pathEl.textContent = t("settingsPreviewPath");
     } else if (typeof window.bridge.probeReport !== "function") {
-      pathEl.textContent = "桌面端（探针不可用）";
+      pathEl.textContent = t("settingsDesktopOnly");
     } else {
       // 探针可能不存在或失败，失败别让「读取中…」永远挂着。
       Promise.resolve().then(() => window.bridge.probeReport())
-        .then((probe) => { pathEl.textContent = (probe && probe.dataFile) || "桌面端（未返回路径）"; })
-        .catch(() => { pathEl.textContent = "桌面端（读取失败）"; });
+        .then((probe) => { pathEl.textContent = (probe && probe.dataFile) || t("settingsDesktopNoPath"); })
+        .catch(() => { pathEl.textContent = t("settingsDesktopError"); });
     }
-    const clearBtn = el.querySelector('[data-act="clear"]');
+    const verEl = el.querySelector("#setAppVersion");
+    if (verEl && !appVersionText) {
+      loadAppVersion().then(() => { if (verEl) verEl.textContent = appVersionText || "—"; });
+    }
     el.addEventListener("click", (e) => {
       const snapToggle = e.target.closest("[data-snap-toggle]");
       if (snapToggle) {
@@ -979,36 +1691,21 @@
         Promise.resolve(window.bridge.setSnapEnabled(next))
           .then((status) => {
             state.snapEnabled = Boolean(status && status.enabled);
-            if (!state.snapEnabled) {
-              state.snapEngaged = false;
-              snapRevealLocked = false;
-              snapMovedInside = false;
-              if (snapHideTimer) { window.clearTimeout(snapHideTimer); snapHideTimer = 0; }
-            }
             syncSnapToggle();
           })
           .catch((err) => toast(errText(err), true));
         return;
       }
+      const langPick = e.target.closest("[data-lang-pick]");
+      if (langPick) { setLang(langPick.getAttribute("data-lang-pick")); return; }
+      const kindPick = e.target.closest("[data-kind-filter]");
+      if (kindPick) { setKindFilter(kindPick.getAttribute("data-kind-filter")); return; }
       const pick = e.target.closest("[data-theme-pick]");
       if (pick) { setTheme(pick.getAttribute("data-theme-pick")); return; }
       const btn = e.target.closest("[data-act]");
       if (!btn) return;
       const act = btn.getAttribute("data-act");
       if (act === "close") closeModal();
-      else if (act === "clear") {
-        // 二次点击才生效：清空不可逆，按钮先变问句。
-        if (clearBtn.getAttribute("data-confirm") !== "1") {
-          clearBtn.setAttribute("data-confirm", "1");
-          clearBtn.textContent = "确认清空？再点一次";
-          return;
-        }
-        commit((wall) => {
-          wall.apps = [];
-          wall.spaces.forEach((space) => { if (Array.isArray(space.items)) space.items = []; });
-        }, { toast: "墙面已清空" });
-        closeModal();
-      }
     });
   }
 
@@ -1028,12 +1725,12 @@
     if (!seedBtn || !state.wall) return;
     const empty = state.wall.apps.length === 0;
     seedBtn.hidden = !empty;
-    seedBtn.textContent = state.firstRun ? "扫描本机应用目录" : "重新扫描本机应用目录";
+    seedBtn.textContent = state.firstRun ? t("seedStart") : t("seedAgain");
   }
   async function seedFirstRun() {
     if (!window.bridge || !seedBtn) return;
     seedBtn.disabled = true;
-    seedBtn.textContent = "扫描中…";
+    seedBtn.textContent = t("scanning");
     try {
       const wall = await window.bridge.seedFirstRun();
       if (wall && Array.isArray(wall.apps)) {
@@ -1041,17 +1738,32 @@
         state.firstRun = false;
       }
       scheduleRender();
-      toast("已导入 " + state.wall.apps.length + " 个应用，给它们写一句用途吧");
+      toast(t("seeded", { n: state.wall.apps.length }));
     } catch (err) {
       toast(errText(err), true);
     } finally {
       seedBtn.disabled = false;
-      seedBtn.textContent = "扫描本机应用目录";
+      seedBtn.textContent = t("seedStart");
       scheduleRender();
     }
   }
 
   // ---------- 事件绑定 ----------
+  // 空态恢复：查询态清搜索，分组/空间/类型态回全部，空空间还能顺手扫描导入。
+  function bindEmpty() {
+    if (dom.btnEmptyQuery) dom.btnEmptyQuery.addEventListener("click", () => {
+      state.query = "";
+      if (dom.search) dom.search.value = "";
+      scheduleRender();
+      if (dom.search) dom.search.focus();
+    });
+    if (dom.btnEmptyReset) dom.btnEmptyReset.addEventListener("click", () => {
+      if (emptyStateKey === "smart") { state.smartFilter = null; scheduleRender(); }
+      else if (emptyStateKey === "space") switchSpace(ALL);
+      else if (emptyStateKey === "kind") setKindFilter("all");
+    });
+    if (dom.btnEmptyScan) dom.btnEmptyScan.addEventListener("click", openScan);
+  }
   function bindTopbar() {
     dom.btnScan.addEventListener("click", openScan);
     dom.btnScanSide.addEventListener("click", openScan);
@@ -1062,9 +1774,29 @@
     });
     dom.btnOrganize.addEventListener("click", () => {
       state.organize = !state.organize;
+      if (!state.organize) state.selection.clear();
       scheduleRender();
     });
-    dom.btnNewSpace.addEventListener("click", openNewSpace);
+    dom.btnNewSpace.addEventListener("click", () => openNewSpace());
+    if (dom.btnSelectAll) dom.btnSelectAll.addEventListener("click", toggleSelectAll);
+    if (dom.btnDeleteSelected) dom.btnDeleteSelected.addEventListener("click", deleteSelected);
+    if (dom.btnClearAll) {
+      dom.btnClearAll.addEventListener("click", () => {
+        const total = state.wall ? state.wall.apps.length : 0;
+        if (!total) { toast(t("wallEmpty"), true); return; }
+        if (!clearAllArmed) {
+          clearAllArmed = true;
+          dom.btnClearAll.classList.add("is-armed");
+          dom.btnClearAll.textContent = t("clearAllConfirm", { n: total });
+          if (clearAllTimer) window.clearTimeout(clearAllTimer);
+          clearAllTimer = window.setTimeout(() => { clearAllTimer = 0; disarmClearAll(); }, 4000);
+          return;
+        }
+        disarmClearAll(false);
+        dom.btnClearAll.textContent = t("clearAll");
+        clearWall();
+      });
+    }
   }
   function bindSearch() {
     const isMac = /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || "");
@@ -1095,7 +1827,7 @@
   }
   function bindGrid() {
     const grid = dom.grid;
-    // 单击：卡片正文打开详情；.edit-btn / .del-btn 有各自的语义先吃掉事件。
+    // 单击：延迟打开详情；双击：取消延迟并启动；.edit-btn / .del-btn 各自吃掉事件。
     // 刚拖完的那一下不当作点击（拖拽在部分 webview 里会补发 click）。
     grid.addEventListener("click", (e) => {
       const edit = e.target.closest(".edit-btn");
@@ -1113,9 +1845,32 @@
         if (owner) removeSmart(owner.getAttribute("data-id"));
         return;
       }
-      if (state.organize || justDragged) return;
+      if (justDragged) return;
+      if (state.organize) {
+        // 整理模式下整张卡片就是选择开关，和手机桌面长按后勾选一个意思。
+        const holderOrg = e.target.closest("[data-id]");
+        if (holderOrg) toggleSelection(holderOrg.getAttribute("data-id"));
+        return;
+      }
       const holder = e.target.closest("[data-id]");
-      if (holder) openDetail(holder.getAttribute("data-id"));
+      if (!holder) return;
+      const id = holder.getAttribute("data-id");
+      // 单击先等一下：双击时取消这次详情，不让弹层闪一下。
+      if (singleClickTimer) window.clearTimeout(singleClickTimer);
+      singleClickTimer = window.setTimeout(() => {
+        singleClickTimer = 0;
+        openDetail(id);
+      }, 240);
+    });
+    grid.addEventListener("dblclick", (e) => {
+      if (state.organize || justDragged) return;
+      if (e.target.closest(".edit-btn") || e.target.closest(".del-btn")) return;
+      if (singleClickTimer) { window.clearTimeout(singleClickTimer); singleClickTimer = 0; }
+      const holder = e.target.closest("[data-id]");
+      if (!holder) return;
+      e.preventDefault();
+      const app = findApp(holder.getAttribute("data-id"));
+      if (app) launchApp(app);
     });
     grid.addEventListener("contextmenu", (e) => {
       const holder = e.target.closest("[data-id]");
@@ -1128,9 +1883,10 @@
       if (e.key !== "Enter" && e.key !== " ") return;
       if (e.target.closest(".edit-btn") || e.target.closest(".del-btn")) return;
       const holder = e.target.closest("[data-id]");
-      if (!holder || state.organize) return;
+      if (!holder) return;
       e.preventDefault();
-      openDetail(holder.getAttribute("data-id"));
+      if (state.organize) toggleSelection(holder.getAttribute("data-id"));
+      else openDetail(holder.getAttribute("data-id"));
     });
     grid.addEventListener("dragstart", (e) => {
       const holder = e.target.closest("[data-id]");
@@ -1144,18 +1900,33 @@
       renderStatus();
     });
     grid.addEventListener("dragend", clearDragging);
+    // 落点判定：卡片上 / 下 30% 是「插到前面 / 后面」，中间 40% 是「组合成空间」。
+    // 和手机上拖图标一个道理：压在别的图标上是成组，落在缝里是排序。
+    const intentAt = (holder, clientY) => {
+      const rect = holder.getBoundingClientRect();
+      const ratio = rect.height ? (clientY - rect.top) / rect.height : 0.5;
+      if (ratio < 0.3) return "before";
+      if (ratio > 0.7) return "after";
+      return "merge";
+    };
     grid.addEventListener("dragover", (e) => {
       if (!dragId) return;
       const holder = e.target.closest("[data-id]");
       if (!holder || holder.getAttribute("data-id") === dragId) return;
       e.preventDefault();
       try { e.dataTransfer.dropEffect = "move"; } catch (err) { /* 忽略 */ }
+      const id = holder.getAttribute("data-id");
+      const place = intentAt(holder, e.clientY);
+      const changed = !dropHint || dropHint.id !== id || dropHint.place !== place;
+      dropHint = { id: id, place: place };
       clearDropTargets();
-      holder.classList.add("drop-target");
+      if (place === "merge") holder.classList.add("is-merge");
+      else holder.classList.add("drop-target", place === "after" ? "is-after" : "is-before");
+      if (changed) renderStatus();
     });
     grid.addEventListener("dragleave", (e) => {
       const holder = e.target.closest("[data-id]");
-      if (holder) holder.classList.remove("drop-target");
+      if (holder) holder.classList.remove("drop-target", "is-merge", "is-before", "is-after");
     });
     grid.addEventListener("drop", (e) => {
       if (!dragId) return;
@@ -1163,12 +1934,21 @@
       const holder = e.target.closest("[data-id]");
       const source = dragId;
       const target = holder ? holder.getAttribute("data-id") : null;
+      const place = holder ? intentAt(holder, e.clientY) : "before";
       clearDragging();
-      if (target && target !== source) reorder(source, target);
+      if (!target || target === source) return;
+      if (place === "merge") groupApps(source, target);
+      else reorder(source, target, place);
     });
   }
   function bindGlobalKeys() {
     document.addEventListener("keydown", (e) => {
+      // 整理模式下 ⌘A / Ctrl+A 全选当前可见卡片。
+      if ((e.metaKey || e.ctrlKey) && (e.key === "a" || e.key === "A") && state.organize && !modalEl) {
+        e.preventDefault();
+        toggleSelectAll();
+        return;
+      }
       if (e.key === "Escape") {
         // 优先级：菜单 > 弹层 > 搜索词。用户心里的「上一层」就是这个顺序。
         if (menuEl) { e.preventDefault(); closeMenu(); return; }
@@ -1201,60 +1981,28 @@
     }
   }
 
-  // ---------- 吸顶 ----------
-  // 窗口被 Rust 收进顶部后只剩一条触发边：鼠标进入展开，离开再收起。
-  // snapEngaged 只在真正展开过之后才置位，普通窗口的鼠标进出不会误触发。
-  function scheduleSnapHide() {
-    if (snapHideTimer) window.clearTimeout(snapHideTimer);
-    snapHideTimer = window.setTimeout(() => {
-      snapHideTimer = 0;
-      if (!state.snapEngaged) return;
-      state.snapEngaged = false;
-      // 只有鼠标从没进过展开后的窗口时才上锁：那种情况下收起后它仍压在触发边上，
-      // 立刻再来一次 mouseenter 会陷入「展开→离开→收起→进入→展开」的抖动。
-      // 真正进过窗口再离开的，收起后鼠标已在窗口外，不能上锁，否则下次靠近就打不开。
-      snapRevealLocked = !snapMovedInside;
-      Promise.resolve(window.bridge.snapHide())
-        .then((hidden) => { if (!hidden) { snapRevealLocked = false; state.snapEngaged = true; } })
-        .catch(() => { snapRevealLocked = false; state.snapEngaged = true; });
-    }, 420);
-  }
-  function bindSnap() {
-    if (!window.bridge || !window.bridge.isTauri) return;
-    const root = document.documentElement;
-    root.addEventListener("mouseenter", () => {
-      if (snapHideTimer) { window.clearTimeout(snapHideTimer); snapHideTimer = 0; }
-      if (snapRevealLocked) return;
-      Promise.resolve(window.bridge.snapReveal())
-        .then((revealed) => {
-          if (revealed) { state.snapEngaged = true; snapMovedInside = false; }
-        })
-        .catch(() => {});
-    });
-    root.addEventListener("mousemove", () => {
-      if (state.snapEngaged) snapMovedInside = true;
-    });
-    root.addEventListener("mouseleave", () => {
-      // 收起后鼠标终于离开那条细边，才解锁下一次「靠近展开」。
-      if (snapRevealLocked) { snapRevealLocked = false; return; }
-      if (state.snapEnabled && state.snapEngaged) scheduleSnapHide();
-    });
-  }
+  // 吸顶的窗口收放全部在 Rust 里完成（贴顶收起、光标回到原位置展开、离开再收起），
+  // 前端不需要监听鼠标进出，避免和后台轮询各管一半导致抖动。
 
   // ---------- 启动 ----------
   async function boot() {
-    if (!window.bridge) { toast("桥接脚本没加载，界面用不了", true); return; }
+    lang = detectLang();
+    if (!window.bridge) { toast(t("noBridge"), true); return; }
     try {
+      lang = detectLang();
       let view = null;
       try { view = localStorage.getItem(VIEW_KEY); } catch (err) { view = null; }
       if (view === "list" || view === "grid") state.view = view;
-      // 吸顶开关是偏好，读失败就按关闭处理，别把整块界面带崩。
-      if (window.bridge.isTauri) {
+      // 偏好读失败就按默认值处理，别把整块界面带崩。
+      if (typeof window.bridge.settingsState === "function") {
         try {
-          const snap = await window.bridge.snapState();
-          state.snapEnabled = Boolean(snap && snap.enabled);
+          const settings = await window.bridge.settingsState();
+          state.snapEnabled = Boolean(settings && settings.snapToTop);
+          const filter = settings && settings.appKindFilter;
+          state.kindFilter = ["all", "desktop", "cli"].indexOf(filter) >= 0 ? filter : "all";
         } catch (err) {
           state.snapEnabled = false;
+          state.kindFilter = "all";
         }
       }
       const result = await window.bridge.loadWall();
@@ -1264,24 +2012,35 @@
       if (state.wall.apps.length) state.firstRun = false;
       applyTheme();
       render();
+      // 旧卡片可能只存了 emoji 兜底；后台补一次真实图标，拿到就刷新。
+      if (typeof window.bridge.refreshIcons === "function") {
+        try {
+          const refreshed = await window.bridge.refreshIcons();
+          if (refreshed && Array.isArray(refreshed.apps)) {
+            state.wall = normalizeWall(refreshed);
+            render();
+          }
+        } catch (err) { /* 图标是可有可无的增强，失败不打扰用户 */ }
+      }
     } catch (err) {
       // 读档失败也不能白屏：给一块空墙，用户至少还能继续操作。
       state.wall = emptyWall();
       applyTheme();
       render();
-      toast("读取失败：" + errText(err), true);
+      toast(t("readFailed", { msg: errText(err) }), true);
     }
   }
   function init() {
     cacheDom();
+    loadAppVersion();
     mountSeedButton();
     bindTopbar();
+    bindEmpty();
     bindSearch();
     bindView();
     bindSidebar();
     bindGrid();
     bindGlobalKeys();
-    bindSnap();
     bindDrop();
     applyTheme();
     boot();

@@ -3,6 +3,7 @@
 //! 只读文件系统，不做任何写操作；图标转换交给 icons 模块。扫描结果是
 //! `ScanHit`，前端勾选后才转成 `App` 入库——「导入什么」由用户决定。
 
+use crate::kind::{self, AppKind};
 use crate::model::{palette_color, stable_id, App, NEVER_OPENED_DAYS};
 use crate::{
     icons,
@@ -34,26 +35,34 @@ pub struct ScanHit {
     pub id: String,
     pub name: String,
     pub path: String,
+    /// 应用版本号，读不到就是空串。
+    pub version: String,
     pub exec: String,
+    /// 按文件头判定的类型：桌面应用 / 命令行应用。
+    pub kind: AppKind,
     pub size: String,
     /// 图标 DataURL；提取失败时是分类 emoji。
     pub icon: String,
+    /// 导入时自动代写的用途说明，用户可以随时改。
+    pub desc: String,
     pub category: String,
     pub color: String,
     pub used_at: i64,
 }
 
 impl ScanHit {
-    /// 导入时的语义（规格 §5.4）：描述为空、从未打开。
+    /// 导入时的语义：带上自动生成的描述（不空着手），从未打开。
     pub fn into_app(self) -> App {
         App {
             id: self.id,
             name: self.name,
             icon: self.icon,
             category: self.category,
-            desc: String::new(),
+            desc: self.desc,
             path: self.path,
+            version: self.version,
             exec: self.exec,
+            kind: self.kind,
             color: self.color,
             last_used: "从未打开".to_string(),
             days: NEVER_OPENED_DAYS,
@@ -96,6 +105,57 @@ pub fn default_roots() -> Vec<PathBuf> {
     roots
 }
 
+/// 命令行工具的默认扫描根。单独列出来，免得 GUI 应用目录先把 60 个名额占满。
+pub fn default_cli_roots() -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    #[cfg(target_os = "macos")]
+    {
+        roots.push(PathBuf::from("/opt/homebrew/bin"));
+        roots.push(PathBuf::from("/usr/local/bin"));
+        if let Some(home) = dirs_home() {
+            roots.push(home.join("bin"));
+            roots.push(home.join(".local/bin"));
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            roots.push(PathBuf::from(local).join("Microsoft/WindowsApps"));
+        }
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    {
+        roots.push(PathBuf::from("/usr/local/bin"));
+        if let Some(home) = dirs_home() {
+            roots.push(home.join(".local/bin"));
+        }
+    }
+    roots.retain(|p| p.is_dir());
+    roots
+}
+
+/// 默认扫描：桌面应用优先，但给 CLI 留出固定名额，保证「只看 CLI」时也有东西看。
+pub fn scan_defaults(limit: usize, icon_cache: &Path) -> Vec<ScanHit> {
+    let cli_quota = (limit / 3).max(1);
+    let desktop = scan_roots(&default_roots(), limit.saturating_sub(cli_quota), icon_cache);
+    let cli = scan_roots(&default_cli_roots(), cli_quota, icon_cache);
+    merge_hits(desktop, cli, limit)
+}
+
+fn merge_hits(desktop: Vec<ScanHit>, cli: Vec<ScanHit>, limit: usize) -> Vec<ScanHit> {
+    let mut hits = desktop;
+    for hit in cli {
+        if hits.len() >= limit {
+            break;
+        }
+        if hits.iter().any(|item| item.id == hit.id) {
+            continue;
+        }
+        hits.push(hit);
+    }
+    hits
+}
+
 fn dirs_home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
@@ -121,14 +181,36 @@ fn expand_tilde(raw: &str) -> String {
 }
 
 fn is_app_package(path: &Path) -> bool {
-    path.extension().map(|ext| ext == "app").unwrap_or(false)
+    if path.extension().map(|ext| ext == "app").unwrap_or(false) {
+        return true;
+    }
+    // Finder 里拖出来的 alias / 符号链接本身可能叫别的名字，跟着链接看一眼目标。
+    std::fs::read_link(path)
+        .map(|target| target.extension().map(|ext| ext == "app").unwrap_or(false))
+        .unwrap_or(false)
+}
+
+/// 自带卸载程序不是「应用」：它是应用的一部分，扫到了也不该成为墙上的卡片。
+/// 覆盖 macOS 的「卸载 X.app」「X Uninstaller.app」、Windows 的
+/// `unins000.exe` / `uninstall.exe`，以及名字里带中文「卸载」的条目。
+pub fn is_uninstaller(path: &Path) -> bool {
+    let name = path
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    if name.is_empty() {
+        return false;
+    }
+    const MARKS: &[&str] = &["uninstall", "unins", "卸载"];
+    MARKS.iter().any(|mark| name.contains(mark))
 }
 
 fn is_launchable_file(path: &Path) -> bool {
     matches!(
         path.extension().and_then(|ext| ext.to_str()),
-        Some("exe") | Some("lnk") | Some("desktop")
-    )
+        Some("exe") | Some("lnk") | Some("url") | Some("desktop")
+    ) || kind::is_executable_file(path)
 }
 
 /// 扫描一批根目录。`icon_cache` 是磁盘图标缓存目录。
@@ -184,6 +266,10 @@ fn collect(dir: &Path, depth: usize, out: &mut Vec<PathBuf>, limit: usize) {
         if name.starts_with('.') || SKIP_DIRS.contains(&name) {
             continue;
         }
+        // 卸载程序先跳过，免得白占 60 个扫描名额。
+        if is_uninstaller(&path) {
+            continue;
+        }
         if is_app_package(&path) || is_launchable_file(&path) {
             // 符号链接指向同一安装时按路径去重即可，链接本身也是合法入口。
             out.push(path);
@@ -196,6 +282,11 @@ fn collect(dir: &Path, depth: usize, out: &mut Vec<PathBuf>, limit: usize) {
 /// 把安装包变成扫描结果，最后并行补图标。
 fn finish(found: Vec<PathBuf>, icon_cache: &Path) -> Vec<ScanHit> {
     let now = now_secs();
+    // 直接拖进来的路径绕过了 collect，这里再兜一次：卸载程序不上墙。
+    let found: Vec<PathBuf> = found
+        .into_iter()
+        .filter(|path| !is_uninstaller(path))
+        .collect();
     let mut hits: Vec<ScanHit> = found.iter().map(|path| describe(path, now)).collect();
     fill_icons(&mut hits, icon_cache);
     hits
@@ -213,12 +304,102 @@ fn describe(path: &Path, _now: i64) -> ScanHit {
         id: stable_id(&path.to_string_lossy()),
         name: raw_name.clone(),
         path: path.to_string_lossy().to_string(),
+        version: icons::bundle_version(path).unwrap_or_default(),
         exec: executable_for(path),
+        kind: kind::detect(path),
         size: format_size(bytes),
         icon: String::new(),
         category: guess_category(&raw_name),
+        desc: guess_desc(&raw_name, kind::detect(path)),
         color: palette_color(&raw_name),
         used_at: used_at.unwrap_or(0),
+    }
+}
+
+/// 常见应用的一句话说明。按名称子串匹配，先具体后笼统，命中就返回。
+/// 这只是给卡片一个起点：用户看到不再空白的描述，随手改两个字也比重写轻松。
+const KNOWN_DESCS: &[(&str, &str)] = &[
+    ("visual studio code", "微软的代码编辑器，写代码、改配置都用它。"),
+    ("xcode", "苹果官方 IDE，写和调试 iOS / macOS 应用。"),
+    ("cursor", "带 AI 补全的代码编辑器，基于 VS Code。"),
+    ("sublime text", "轻量文本编辑器，打开大文件很快。"),
+    ("zed", "用 Rust 写的高性能代码编辑器。"),
+    ("neovim", "终端里的文本编辑器，靠键盘操作。"),
+    ("iterm", "macOS 上常用的终端模拟器。"),
+    ("warp", "带自动补全的现代终端。"),
+    ("terminal", "系统终端，跑命令行的地方。"),
+    ("docker", "容器运行环境，打包和跑服务用。"),
+    ("postman", "调接口的工具，发请求、看返回。"),
+    ("insomnia", "接口调试工具，轻量版 Postman。"),
+    ("figma", "画界面稿和设计系统，团队协作设计用。"),
+    ("sketch", "macOS 上的界面设计工具，做 App / 网页稿。"),
+    ("photoshop", "位图修图和合成，处理照片、做图。"),
+    ("illustrator", "矢量绘图，做 logo、图标和插画。"),
+    ("affinity", "专业设计套件，修图 / 排版 / 矢量都有。"),
+    ("blender", "3D 建模、动画和渲染。"),
+    ("spotify", "在线音乐播放器。"),
+    ("iina", "macOS 上的现代视频播放器，基于 mpv。"),
+    ("vlc", "万能视频播放器，什么格式都能放。"),
+    ("quicktime", "系统自带播放器，也能录屏。"),
+    ("obs studio", "录屏和直播推流。"),
+    ("chrome", "谷歌浏览器，网页调试也常用。"),
+    ("safari", "苹果自带浏览器。"),
+    ("firefox", "火狐浏览器。"),
+    ("slack", "团队聊天，按频道组织消息。"),
+    ("discord", "语音和文字聊天，社区常用。"),
+    ("notion", "笔记、文档和数据库一体的协作工具。"),
+    ("obsidian", "本地 Markdown 笔记库，靠双向链接串起来。"),
+    ("1password", "密码管理器，存账号和密钥。"),
+    ("bitwarden", "开源密码管理器。"),
+    ("alfred", "启动器和快捷动作，替代 Spotlight。"),
+    ("raycast", "启动器和效率工具，插件很多。"),
+    ("appcleaner", "卸载应用时顺手清掉配置文件。"),
+    ("cleanmymac", "系统清理和卸载工具。"),
+    ("steam", "游戏平台，买游戏和启动游戏。"),
+    ("zoom", "视频会议。"),
+    ("telegram", "跨平台聊天工具。"),
+    ("whatsapp", "聊天和通话。"),
+    ("微信", "聊天和收发文件，工作生活都用。"),
+    ("wechat", "聊天和收发文件，工作生活都用。"),
+    ("qq", "聊天工具，也能传文件和开群。"),
+    ("钉钉", "企业办公协作，打卡审批开会。"),
+    ("飞书", "团队协作：聊天、文档、会议。"),
+    ("网易云音乐", "在线音乐播放器，评论区比歌还热闹。"),
+    ("百度网盘", "网盘同步和下载。"),
+    ("迅雷", "下载工具。"),
+    ("抖音", "短视频浏览。"),
+    ("git", "版本控制，提交和回滚代码都靠它。"),
+    ("python", "Python 解释器与运行环境。"),
+    ("node", "Node.js 运行时。"),
+    ("ffmpeg", "音视频转码命令行工具。"),
+    ("htop", "终端里的进程监视器。"),
+    ("ripgrep", "快速文本搜索工具，类 grep 但更快。"),
+    ("jq", "命令行 JSON 处理器。"),
+    ("curl", "命令行 HTTP 客户端。"),
+    ("zsh", "命令行 shell，交互式终端环境。"),
+];
+
+/// 生成一句「它大概是干什么的」。已知应用用固定文案，其余按类型兜底——
+/// 卡片上永远不是空白，用户想改随时改。
+pub fn guess_desc(name: &str, kind: AppKind) -> String {
+    let lower = name.to_lowercase();
+    if let Some((_, desc)) = KNOWN_DESCS
+        .iter()
+        .find(|(key, _)| lower.contains(key))
+    {
+        return (*desc).to_string();
+    }
+    let category = guess_category(name);
+    if kind == AppKind::Cli {
+        format!(
+            "{}类命令行工具，在终端里运行；具体怎么用可以自己补一句。",
+            category
+        )
+    } else {
+        format!(
+            "{}类桌面应用，双击就能打开；具体用途可以自己补一句。",
+            category
+        )
     }
 }
 
@@ -227,6 +408,7 @@ fn executable_for(path: &Path) -> String {
         return icons::bundle_executable(path).unwrap_or_default();
     }
     if is_launchable_file(path) {
+        // CLI 工具本身就是可执行文件，不需要再从包里找 CFBundleExecutable。
         return path.to_string_lossy().to_string();
     }
     String::new()
@@ -391,20 +573,102 @@ mod tests {
     }
 
     #[test]
-    fn imported_app_has_empty_desc_and_never_opened() {
+    fn shortcuts_are_accepted_as_app_candidates() {
+        let dir = std::env::temp_dir().join(format!("wall2-scan-link-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let lnk = dir.join("Demo.lnk");
+        let url = dir.join("Demo.url");
+        std::fs::write(&lnk, b"shortcut bytes").unwrap();
+        std::fs::write(&url, b"[InternetShortcut]\n").unwrap();
+        assert!(is_launchable_file(&lnk));
+        assert!(is_launchable_file(&url));
+        assert_eq!(kind::detect(&lnk), AppKind::Desktop);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_to_app_package_is_recognized() {
+        let dir = std::env::temp_dir().join(format!("wall2-scan-alias-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let app = dir.join("Real.app");
+        let alias = dir.join("Alias");
+        std::fs::create_dir_all(&app).unwrap();
+        std::os::unix::fs::symlink(&app, &alias).unwrap();
+        assert!(is_app_package(&alias));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn uninstallers_are_recognized() {
+        assert!(is_uninstaller(Path::new("/Applications/Foo/卸载 Foo.app")));
+        assert!(is_uninstaller(Path::new("/Applications/Foo Uninstaller.app")));
+        assert!(is_uninstaller(Path::new(
+            "C:/Program Files/Foo/unins000.exe"
+        )));
+        assert!(!is_uninstaller(Path::new("/Applications/Foo.app")));
+        assert!(!is_uninstaller(Path::new("/usr/local/bin/install-tool")));
+    }
+
+    #[test]
+    fn scan_skips_bundled_uninstaller() {
+        let dir = std::env::temp_dir().join(format!("wall2-scan-unins-{}", std::process::id()));
+        let icons = dir.join("icons");
+        std::fs::create_dir_all(dir.join("Demo.app")).unwrap();
+        std::fs::create_dir_all(dir.join("卸载 Demo.app")).unwrap();
+        let hits = scan_paths(&[dir.to_string_lossy().to_string()], 10, &icons);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].name, "Demo");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn scan_labels_cli_by_file_header() {
+        let dir = std::env::temp_dir().join(format!("wall2-scan-kind-{}", std::process::id()));
+        let icons = dir.join("icons");
+        let script = dir.join("mytool");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&script, b"#!/bin/sh\necho hi\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        std::fs::create_dir_all(dir.join("Demo.app")).unwrap();
+        let hits = scan_paths(&[dir.to_string_lossy().to_string()], 10, &icons);
+        assert!(hits.iter().any(|hit| hit.kind == AppKind::Cli && hit.exec == script.to_string_lossy()));
+        assert!(hits.iter().any(|hit| hit.kind == AppKind::Desktop));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn imported_app_gets_a_starter_desc_and_never_opened() {
         let hit = ScanHit {
             id: "a1".into(),
             name: "Demo".into(),
             path: "/Applications/Demo.app".into(),
+            version: "1.0".into(),
             exec: String::new(),
+            kind: AppKind::Desktop,
             size: "1 MB".into(),
             icon: String::new(),
+            desc: "工具类桌面应用，双击就能打开。".into(),
             category: "工具".into(),
             color: "#fff".into(),
             used_at: 0,
         };
         let app = hit.into_app();
-        assert_eq!(app.desc, "");
+        assert!(!app.desc.is_empty());
         assert_eq!(app.days, NEVER_OPENED_DAYS);
+    }
+
+    #[test]
+    fn known_apps_get_specific_descriptions() {
+        assert!(guess_desc("Figma", AppKind::Desktop).contains("界面稿"));
+        assert!(guess_desc("Visual Studio Code", AppKind::Desktop).contains("编辑器"));
+        // 未知应用不空着手：至少给一句能直接改的草稿。
+        let fallback = guess_desc("Zebra Tool", AppKind::Cli);
+        assert!(fallback.contains("命令行"));
+        assert!(fallback.len() < 120);
     }
 }

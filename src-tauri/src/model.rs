@@ -3,7 +3,9 @@
 //! 模型直接对应规格 §3：App / Space / 持久化信封。这里刻意不做 IO，
 //! 只负责「什么算合法数据」——存储层与扫描层都依赖同一套 normalize。
 
+use crate::kind::AppKind;
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 /// 从未打开过的应用在 `days` 上的哨兵值（规格 §3.1）。
 pub const NEVER_OPENED_DAYS: i64 = 999;
@@ -22,8 +24,14 @@ pub struct App {
     pub desc: String,
     /// 安装位置：.app 包路径或 .exe 所在目录。
     pub path: String,
+    /// 应用版本号；读不到就是空串（卡片上不显示）。老数据缺字段按空处理。
+    #[serde(default)]
+    pub version: String,
     /// 可执行文件完整路径，用于启动。
     pub exec: String,
+    /// 桌面应用 / 命令行应用。老数据缺字段时按桌面处理。
+    #[serde(default)]
+    pub kind: AppKind,
     /// 卡片图标底色。
     pub color: String,
     /// 人类可读的最近使用，由 `used_at` 实时推导。
@@ -128,6 +136,12 @@ impl Wall {
             }
             if app.category.trim().is_empty() {
                 app.category = "工具".to_string();
+            }
+            // 老数据没有 kind，或者文件后来被换掉了：路径还在时按文件头重新判定。
+            // 路径已经不存在就尊重现有值，不能把用户手动标过的 CLI 又改回桌面。
+            let path = Path::new(&app.path);
+            if path.exists() {
+                app.kind = crate::kind::detect(path);
             }
             app.refresh_usage(now);
         }
@@ -237,7 +251,9 @@ mod tests {
             category: "工具".into(),
             desc: desc.into(),
             path: path.into(),
+            version: String::new(),
             exec: String::new(),
+            kind: AppKind::Desktop,
             color: "#6366f1".into(),
             last_used: String::new(),
             days: 0,
@@ -287,6 +303,29 @@ mod tests {
         assert_eq!(wall.apps[0].desc, "我的说明");
         assert_eq!(wall.apps[0].days, 3);
         assert_eq!(wall.apps[0].last_used, "3 天前");
+    }
+
+    #[test]
+    fn normalize_infers_kind_from_file_header() {
+        let dir = std::env::temp_dir().join(format!("wall2-model-kind-{}", std::process::id()));
+        let script = dir.join("tool");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&script, b"#!/bin/sh\necho hi\n").unwrap();
+        let mut wall = Wall::empty();
+        let mut a = app("a1", &script.to_string_lossy(), "");
+        a.kind = AppKind::Desktop; // 老数据：缺字段 / 写错
+        wall.apps.push(a);
+        wall.normalize(1_700_000_000);
+        assert_eq!(wall.apps[0].kind, AppKind::Cli);
+
+        // 文件已经不在了就别改用户手里的值。
+        let missing = dir.join("gone");
+        let mut b = app("a2", &missing.to_string_lossy(), "");
+        b.kind = AppKind::Cli;
+        wall.apps.push(b);
+        wall.normalize(1_700_000_000);
+        assert_eq!(wall.apps.iter().find(|a| a.id == "a2").unwrap().kind, AppKind::Cli);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
