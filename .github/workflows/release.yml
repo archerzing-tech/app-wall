@@ -138,8 +138,11 @@ jobs:
           # 的空发布。
           test -d "$APP" || { echo "没有产出 .app：$APP" >&2; exit 1; }
           mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/应用墙_${TAG}_x64.zip"
-          find src-tauri/target/release/bundle/dmg -name '*.dmg' -exec cp {} dist/ \;
+          # 资产名用 ASCII：GitHub 的资产接口会把中文名吃掉，只剩下划线开头的怪文件名。
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/appwall_${TAG}_x64.zip"
+          dmg=$(find src-tauri/target/release/bundle/dmg -name '*.dmg' | head -n 1)
+          test -n "$dmg" || { echo "没有产出 dmg" >&2; exit 1; }
+          cp "$dmg" "dist/appwall_${TAG}_x64.dmg"
           tarball=$(find src-tauri/target/release/bundle/macos -name '*.app.tar.gz' | head -n 1)
           test -n "$tarball" || { echo "没有产出 updater tar.gz" >&2; exit 1; }
           test -f "${tarball}.sig" || { echo "没有产出 updater 签名" >&2; exit 1; }
@@ -252,7 +255,7 @@ jobs:
           installers=(src-tauri/target/release/bundle/nsis/*-setup.exe)
           test ${#installers[@]} -gt 0 || { echo "没有产出 NSIS 安装包" >&2; exit 1; }
           mkdir -p dist
-          cp "${installers[0]}" "dist/应用墙_${TAG}_x64-setup.exe"
+          cp "${installers[0]}" "dist/appwall_${TAG}_x64-setup.exe"
           sig="${installers[0]}.sig"
           test -f "$sig" || { echo "没有产出 NSIS updater 签名" >&2; exit 1; }
           cp "${installers[0]}" "dist/appwall_x64-setup.exe"
