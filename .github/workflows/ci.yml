@@ -39,6 +39,34 @@ jobs:
         working-directory: src-tauri
         run: cargo test --locked
 
+  # Windows 分支从来没有真机门禁，发布第一次跑 Windows 很容易「CI 绿、发布红」。
+  # 这里和 release.yml 的 build-windows 跑同一套检查，把问题拦在 PR 阶段。
+  windows:
+    name: cargo check / clippy / test (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: cargo check
+        working-directory: src-tauri
+        run: cargo check --locked
+
+      - name: cargo clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: cargo test
+        working-directory: src-tauri
+        run: cargo test --locked
+
   frontend:
     name: 前端语法
     runs-on: ubuntu-latest

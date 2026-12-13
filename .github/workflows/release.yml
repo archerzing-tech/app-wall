@@ -1,14 +1,17 @@
 # 发布流水线。
 #
-# 推一个 v* 标签就是一次发布，发布物是 macOS 应用：.app / dmg 在这里构建，
-# 落到 GitHub Release 里，而不是停在某个人的电脑上。
+# 推一个 v* 标签就是一次发布：macOS 的 .app / dmg 与 Windows 的 NSIS 安装包
+# 分别在这里构建，统一落到同一个 GitHub Release 里，而不是停在某个人的电脑上。
 #
 # 发布一开始是草稿：构建把产物传进草稿，最后一个 job 在产物落地之后才把它转正
 # ——半成品发布永远不会被人看见。这套结构照搬本机 maxrouter 的 release.yml。
 #
-#   git tag v0.1.0 && git push origin v0.1.0
+#   git tag v0.2.1 && git push origin v0.2.1
 #
 # 也可以在 Actions 页手动触发，给一个已经存在的标签。
+#
+# Windows 构建跑在 windows-latest：镜像自带 NSIS 3.10、WiX 3.14 和 MSVC，
+# 所以 --bundles nsis 不需要额外安装打包工具。
 name: Release
 
 on:
@@ -167,14 +170,109 @@ jobs:
             echo "uploaded ${name}"
           done
 
+  # Windows 和 macOS 共用同一个草稿，各上传各的产物；任一构建失败都不转正。
+  # windows-latest 自带 NSIS / WiX / MSVC，命令与 macOS 一致，只是 bundle 换成 nsis。
+  build-windows:
+    runs-on: windows-latest
+    needs: create-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: cargo check
+        working-directory: src-tauri
+        run: cargo check --locked
+
+      - name: cargo clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: cargo test
+        working-directory: src-tauri
+        run: cargo test --locked
+
+      - name: 前端语法检查
+        shell: bash
+        run: |
+          node --check web/app.js
+          node --check web/bridge.js
+
+      - name: Cache tauri-cli
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin
+          key: tauri-cli-2-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install tauri-cli
+        shell: bash
+        run: |
+          if [ ! -f "$HOME/.cargo/bin/cargo-tauri.exe" ]; then
+            cargo install tauri-cli --version "^2"
+          fi
+          cargo tauri --version
+
+      # --bundles 覆盖 tauri.conf.json 里的 ["app"]（那是 macOS 的 bundle）。
+      - name: Build the NSIS installer
+        working-directory: src-tauri
+        run: cargo tauri build --bundles nsis
+
+      - name: Package artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          installers=(src-tauri/target/release/bundle/nsis/*-setup.exe)
+          test ${#installers[@]} -gt 0 || { echo "没有产出 NSIS 安装包" >&2; exit 1; }
+          mkdir -p dist
+          cp "${installers[0]}" "dist/应用墙_${TAG}_x64-setup.exe"
+          ls -lh dist
+
+      # 与 macOS 构建同一套上传逻辑：按 release id 传、同名先删后传、文件名走 -f。
+      - name: Upload the artifacts to the draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.create-release.outputs.releaseId }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(dist/*)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "没有可上传的产物" >&2
+            exit 1
+          fi
+          for file in "${files[@]}"; do
+            name=$(basename "$file")
+            gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets" \
+              --jq '.[] | select(.name == "'"${name}"'") | .id' \
+              | while read -r asset; do
+                  gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${asset}"
+                done
+            gh api "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets" \
+              -f "name=${name}" \
+              --header "Content-Type: application/octet-stream" \
+              --input "$file" >/dev/null
+            echo "uploaded ${name}"
+          done
+
   # 构建落地了，草稿转正。
   publish-release:
     runs-on: ubuntu-latest
-    needs: [create-release, build-macos]
+    needs: [create-release, build-macos, build-windows]
     if: >-
       always() &&
       needs.create-release.result == 'success' &&
-      needs.build-macos.result == 'success'
+      needs.build-macos.result == 'success' &&
+      needs.build-windows.result == 'success'
     steps:
       - name: Publish the release
         env:

@@ -8,7 +8,7 @@
 
 ![应用墙 · 网格视图](docs/screenshots/01-grid.jpg)
 
-macOS 桌面应用 · Tauri 2（Rust 外壳）+ 原生 JS 前端（无框架、无构建、无 npm 依赖）。
+macOS / Windows 桌面应用 · Tauri 2（Rust 外壳）+ 原生 JS 前端（无框架、无构建、无 npm 依赖）。
 体积约 5 MB，内存占用是 Electron 方案的零头。
 
 ## 它解决什么
@@ -62,18 +62,24 @@ macOS 桌面应用 · Tauri 2（Rust 外壳）+ 原生 JS 前端（无框架、�
 
 ## 安装
 
-从 [Releases](https://github.com/archerzing-tech/app-wall/releases) 下载 `应用墙_0.2.0_x64.dmg`（或 `.app` 压缩包），拖进「应用程序」即可。
+从 [Releases](https://github.com/archerzing-tech/app-wall/releases) 下载对应平台的安装包：
 
-> 包未做 Apple 公证。首次打开若提示「无法验证开发者」，右键 →「打开」，或在终端执行
+- **macOS**：`应用墙_<版本>_x64.dmg`（或 `.app` 压缩包），拖进「应用程序」即可。
+- **Windows**：`应用墙_<版本>_x64-setup.exe`，双击安装，默认装到当前用户目录，不需要管理员权限。
+
+> macOS 包未做 Apple 公证。首次打开若提示「无法验证开发者」，右键 →「打开」，或在终端执行
 > `xattr -dr com.apple.quarantine /Applications/应用墙.app`。
 
 源码构建：
 
 ```bash
 cd src-tauri
-cargo run --release      # 开发运行
-cargo tauri build        # 或 tauri build，产出 target/release/bundle/macos/应用墙.app
+cargo run --release                    # 开发运行
+cargo tauri build --bundles app,dmg    # macOS：产出 target/release/bundle/macos/
+cargo tauri build --bundles nsis       # Windows：产出 target/release/bundle/nsis/*-setup.exe
 ```
+
+Windows 打包需要 NSIS（`windows-latest` runner 自带；本机可用 `choco install nsis`）。
 
 只改前端（`web/`）不需要重编 Rust；但正式包里前端是**编译期内嵌**的，改完必须重新 `tauri build`。
 
@@ -153,23 +159,27 @@ git tag v0.1.1 && git push origin v0.1.1      # 推标签即发布
 gh workflow run release.yml -f tag=v0.1.1     # 或对已存在的标签手动重跑
 ```
 
-`release.yml` 三个阶段，半成品不会被人看见：
+`release.yml` 四个阶段，半成品不会被人看见：
 
 1. `create-release` —— 先建一条**草稿**。重跑会复用同一个草稿，不会给同一个标签建第二个。
 2. `build-macos` —— 在 `macos-15-intel` 上依次过 `cargo check` / `clippy -D warnings` / `test`，
    然后 `cargo tauri build --bundles app,dmg`，把 dmg 与 `.app` 的 zip 传进草稿。
    一次什么都没产出的构建算失败，而不是给一个绿灯的空发布。
-3. `publish-release` —— 构建落地后才把草稿转正。
+3. `build-windows` —— 在 `windows-latest` 上跑同样的 check / clippy / test，
+   然后 `cargo tauri build --bundles nsis`，把 NSIS 安装包以 `应用墙_<TAG>_x64-setup.exe`
+   传进**同一个**草稿。两个平台互不阻塞，但缺哪个产物都不会发布。
+4. `publish-release` —— 两个构建都落地后才把草稿转正。
 
-`ci.yml` 在每次 push 与 PR 上跑同一套门禁（`macos-15-intel`，与发布同一系统，避免「CI 绿、发布红」），
-外加一个 ubuntu job 做前端 `node --check`。
+`ci.yml` 在每次 push 与 PR 上跑同一套门禁（`macos-15-intel` + `windows-latest`，与发布同一系统，
+避免「CI 绿、发布红」），外加一个 ubuntu job 做前端 `node --check`。
 
 > runner 为什么是 `macos-15-intel`：`macos-14` 在本账户下被判成不支持的 arm64 配置、秒取消，
 > `macos-13` 已退役、任务永远停在 queued。这两条是实测结论，不是猜的。
 
 ## 已知限制
 
-- 目前只测 macOS；`scan.rs` / `sys.rs` 里的 Windows、Linux 分支写了但没在真机上验证。
+- macOS 与 Windows 都有发布产物；Linux 分支写了但没在真机上验证。
+- Windows 没有 Spotlight 那样的「最近使用」数据源，所以卡片上的使用时间始终是「从未打开」；版本号与图标从 `.exe` / `.lnk` 读取。
 - 图标提取依赖系统 `sips`，个别空壳 `.app` 没有 `Resources` 目录时退回 emoji 兜底图标。
 - 「最近使用」的时间来自 Spotlight 元数据（`kMDItemLastUsedDate`）；未索引的卷上会是「从未打开」。
 
