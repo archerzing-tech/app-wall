@@ -12,3 +12,6 @@ src-tauri/gen/
 # 探针与本地截图产物
 *.tmp
 probe-dom.json
+
+# 本地 AI 助手的工作目录（不进仓库）
+.freebuff/
