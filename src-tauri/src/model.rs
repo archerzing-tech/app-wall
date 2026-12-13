@@ -96,14 +96,14 @@ fn default_version() -> u32 {
     1
 }
 fn default_theme() -> String {
-    "system".to_string()
+    "dark".to_string()
 }
 
 impl Wall {
     pub fn empty() -> Self {
         Wall {
             version: 1,
-            theme: "system".to_string(),
+            theme: "dark".to_string(),
             apps: Vec::new(),
             spaces: vec![Space {
                 id: SPACE_ALL.to_string(),
@@ -123,7 +123,7 @@ impl Wall {
             self.version = 1;
         }
         if !matches!(self.theme.as_str(), "dark" | "light" | "system") {
-            self.theme = "system".to_string();
+            self.theme = "dark".to_string();
         }
 
         let mut seen: Vec<String> = Vec::new();

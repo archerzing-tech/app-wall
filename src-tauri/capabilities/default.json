@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "应用墙主窗口：核心事件（拖放 / 窗口拖动）与原生目录选择器。",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:default"]
+  "permissions": ["core:default", "dialog:default", "updater:default", "updater:allow-check", "updater:allow-download-and-install", "process:allow-restart"]
 }

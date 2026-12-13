@@ -86,14 +86,14 @@
   }
 
   function defaultSettings() {
-    return { snapToTop: false, appKindFilter: "all" };
+    return { snapToTop: true, appKindFilter: "all" };
   }
 
   function readSettings() {
     try {
       const parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
       return {
-        snapToTop: Boolean(parsed.snapToTop),
+        snapToTop: typeof parsed.snapToTop === "boolean" ? parsed.snapToTop : true,
         appKindFilter: ["all", "desktop", "cli"].indexOf(parsed.appKindFilter) >= 0 ? parsed.appKindFilter : "all",
       };
     } catch (err) {
@@ -224,7 +224,7 @@
           return (probe && probe.version) || "";
         } catch (err) { return ""; }
       }
-      return "0.2.0";
+      return "0.2.2";
     },
 
     /// 偏好。浏览器预览也存一份，方便调界面；吸顶对预览没有实际意义。
@@ -261,6 +261,39 @@
     async snapHide() {
       if (hasTauri) return invoke("snap_hide");
       return false;
+    },
+
+    /// 自动更新：桌面端由后端持有 Update 并在安装命令里完成下载/验签/安装。
+    async checkForUpdate() {
+      if (hasTauri && invoke) return invoke("check_for_update");
+      return null;
+    },
+
+    async installUpdate() {
+      if (hasTauri && invoke) return invoke("install_pending_update");
+      throw new Error("浏览器预览不能安装更新");
+    },
+
+    async restartAfterUpdate() {
+      if (hasTauri && invoke) return invoke("restart_after_update");
+    },
+
+    onUpdateProgress(handler) {
+      if (hasTauri && tauri && tauri.event && tauri.event.listen) {
+        let unlisten = null;
+        let cancelled = false;
+        const tryListen = () => {
+          tauri.event.listen("appwall://update-progress", (event) => {
+            if (!cancelled && handler) handler(event.payload || {});
+          }).then((fn) => {
+            unlisten = fn;
+            if (cancelled && unlisten) unlisten();
+          }).catch(() => {});
+        };
+        tryListen();
+        return () => { cancelled = true; if (unlisten) unlisten(); };
+      }
+      return () => {};
     },
 
     /// 原生拖放事件：Rust 端收 WebviewEvent 后发这三个事件。

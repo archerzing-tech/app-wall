@@ -19,15 +19,15 @@
    类型标记:        .kind-tag(.is-cli) / .badge.is-cli
   列表行:          .row[data-id] / .row-icon / .row-main / .row-name / .row-desc / .row-path /
                   .row-used(.is-fresh|.is-warm|.is-cold)
-  容器状态:        #grid.grid / #grid.is-list / #grid.is-organize / #grid.is-drop-target / .is-dragging / .drop-target(.is-before|.is-after) / .is-merge / .is-new
-  右键菜单:        .ctx / .ctx-item(.is-on|.danger|.has-sub) / .ctx-arrow / .ctx-sub
+  容器状态:        #grid.grid / #grid.is-list / #grid.is-organize / #grid.is-drop-target / #grid.is-dragging（容器，拖拽中关过渡） / .card.is-dragging / .drop-target(.is-before|.is-after) / .is-merge / .is-new
+  右键菜单:        .ctx(.is-sub-left) / .ctx-item(.is-on|.danger|.has-sub) / .ctx-arrow / .ctx-sub
   弹层:            .modal-backdrop / .modal(.wide) / .modal-head / .modal-body / .modal-foot / .modal-x
   扫描面板:        .scan-form / .input / .scan-list / .scan-row(.is-known) / .scan-check / .scan-icon /
                   .scan-main / .scan-name / .scan-path / .scan-size / .scan-known / .scan-summary
   详情弹层:        .detail-head / .detail-icon / .detail-meta / .detail-facts / .detail-desc
-  设置弹层:        .view-toggle / .seg(.is-active) / [data-theme-pick] / [data-kind-filter] / [data-snap-toggle]
+  设置弹层:        .view-toggle / .seg(.is-active) / [data-theme-pick] / [data-kind-filter] / [data-snap-toggle] / [data-update-check] / #updateStatus / .update-status(.is-error) / #btnClearAll
   提示:            #toast(.is-error) / #empty / #dropOverlay
-  按钮:            .btn / .btn.primary / .btn.ghost / .btn.dashed / .btn.danger / #btnClearAll / .btn[disabled]
+  按钮:            .btn / .btn.primary / .btn.ghost / .btn.dashed / .btn.danger / .btn[disabled]
   底栏版本:        #appVersion.app-version
   空态恢复:        .empty-actions > #btnEmptyQuery / #btnEmptyReset / #btnEmptyScan
 -->
@@ -131,10 +131,9 @@
   <footer class="statusbar">
     <span id="statusLeft">拖入应用或文件夹即可添加 · 单击卡片查看详情</span>
     <span id="statusRight">已选全部 0 个</span>
-    <span id="appVersion" class="app-version" title="应用版本">v0.2.0</span>
+    <span id="appVersion" class="app-version" title="应用版本">v0.2.2</span>
     <button id="btnSelectAll" class="btn ghost" type="button" hidden>全选</button>
     <button id="btnDeleteSelected" class="btn danger" type="button" hidden>删除选中</button>
-    <button id="btnClearAll" class="btn danger" type="button">清空全部</button>
   </footer>
 </div>
 

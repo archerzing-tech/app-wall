@@ -18,8 +18,9 @@ use serde::Serialize;
 use snap::{set_snap_enabled, snap_hide, snap_reveal, snap_state};
 use std::io::Write;
 use std::sync::Mutex;
-use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
+use tauri::{AppHandle, DragDropEvent, Emitter, Manager, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_updater::UpdaterExt;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -490,10 +491,79 @@ fn start_drag_drop(app: &tauri::AppHandle) {
     });
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateInfo {
+    version: String,
+    body: Option<String>,
+}
+
+/// 把 check 出来的更新先存起来（Update 不是可序列化对象，前端装不起来，
+/// 只能由后端持有并在 install 时取回）。
+struct PendingUpdate(Mutex<Option<tauri_plugin_updater::Update>>);
+
+#[tauri::command]
+async fn check_for_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
+    let pending = app.try_state::<PendingUpdate>().ok_or_else(|| "更新状态未初始化".to_string())?;
+    let updater = app.updater().map_err(|e| e.to_string())?;
+    match updater.check().await {
+        Ok(Some(update)) => {
+            let info = UpdateInfo {
+                version: update.version.clone(),
+                body: update.body.clone(),
+            };
+            *pending.0.lock().map_err(|_| "更新状态已损坏".to_string())? = Some(update);
+            Ok(Some(info))
+        }
+        Ok(None) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
+async fn install_pending_update(app: AppHandle) -> Result<(), String> {
+    let pending = app.try_state::<PendingUpdate>().ok_or_else(|| "更新状态未初始化".to_string())?;
+    let update = pending.0.lock().map_err(|_| "更新状态已损坏".to_string())?.take();
+    let update = update.ok_or_else(|| "没有可安装的更新，请先检查更新".to_string())?;
+    let handle = app.clone();
+    let finish_handle = app.clone();
+    update
+        .download_and_install(
+            move |downloaded, total| {
+                let pct = match total {
+                    Some(total) if total > 0 => (downloaded as f64 / total as f64 * 100.0) as u64,
+                    _ => 0,
+                };
+                let _ = handle.emit(
+                    "appwall://update-progress",
+                    serde_json::json!({ "downloaded": downloaded, "total": total, "percent": pct }),
+                );
+            },
+            move || {
+                let _ = finish_handle.emit(
+                    "appwall://update-progress",
+                    serde_json::json!({ "downloaded": 0, "total": 0, "percent": 100, "phase": "installing" }),
+                );
+            },
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn restart_after_update(app: AppHandle) -> Result<(), String> {
+    app.request_restart();
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .manage(PendingUpdate(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             load_wall,
             save_wall,
@@ -513,6 +583,9 @@ pub fn run() {
             set_app_kind_filter,
             probe_report,
             probe_dom,
+            check_for_update,
+            install_pending_update,
+            restart_after_update,
         ]);
 
     builder

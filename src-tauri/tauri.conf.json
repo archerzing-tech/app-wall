@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "应用墙",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "identifier": "com.appwall.wall2",
   "build": {
     "frontendDist": "../web"
@@ -28,8 +28,20 @@
       "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
     }
   },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/archerzing-tech/app-wall/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVEQzdFOTM4Q0RBODM4NkYKUldSdk9Lak5PT25IWFE1Uy9samxsM3VhSlhSTG0zbGRCbVAvbjIvNGkxVWpjNFhrNGhwZUJpd0UK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["app"],
     "icon": [
       "icons/32x32.png",

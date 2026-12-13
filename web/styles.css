@@ -285,7 +285,8 @@ html[data-tauri] .titlebar {
   flex: none; font-size: 10.5px; color: var(--text-3); opacity: 0.85; white-space: nowrap;
 }
 .scroll {
-  min-height: 0; padding: 2px 22px 24px; overflow: auto; overflow-x: hidden;
+  /* 顶部留 10px：首行卡片 hover 上浮 4px 时不会被滚动区上沿裁掉（看起来像被 header 遮住） */
+  min-height: 0; padding: 10px 22px 24px; overflow: auto; overflow-x: hidden;
 }
 /* ---------- 7. 网格卡片 ---------- */
 .grid {
@@ -329,6 +330,7 @@ html[data-tauri] .titlebar {
   transition: opacity 0.2s;
 }
 .card:hover {
+  position: relative; z-index: 2;
   transform: translateY(-4px); border-color: var(--border-strong); background: var(--card-hover);
   box-shadow: var(--shadow-card-hover);
 }
@@ -529,6 +531,13 @@ html[data-tauri] .titlebar {
 .card.is-dragging, .row.is-dragging {
   opacity: 0.45; transform: scale(0.97); box-shadow: none;
 }
+/* 拖拽中关掉卡片过渡并压住 hover 上浮：落点样式每帧切，过渡会让指示滞后、看起来像延迟 */
+#grid.is-dragging .card, #grid.is-dragging .row {
+  transition: none;
+}
+#grid.is-dragging .card:hover {
+  transform: none;
+}
 #grid.is-organize .card.is-dragging {
   animation: none;
 }
@@ -633,6 +642,10 @@ html[data-tauri] .titlebar {
 }
 .ctx-item.has-sub:hover > .ctx-sub, .ctx-item.has-sub.is-on > .ctx-sub {
   display: block;
+}
+/* 子菜单贴右边缘时整菜单往左弹（openMenu 量测后加上 .is-sub-left）。 */
+.ctx.is-sub-left .ctx-sub {
+  left: auto; right: 100%; margin-left: 0; margin-right: 4px;
 }
 /* ---------- 12. 弹层骨架 ---------- */
 .modal-backdrop {
@@ -883,11 +896,8 @@ html[data-tauri] .titlebar {
 .statusbar span {
   min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
-#btnClearAll, #btnSelectAll, #btnDeleteSelected {
+#btnSelectAll, #btnDeleteSelected {
   flex: none; padding: 3px 10px; font-size: 11px; line-height: 1.4;
-}
-#btnClearAll {
-  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
 }
 #btnDeleteSelected:not([disabled]) {
   border-color: color-mix(in srgb, var(--danger) 40%, transparent);
@@ -1037,6 +1047,12 @@ html[data-tauri] .titlebar {
 @keyframes clearPulse {
   0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 38%, transparent); }
   50% { box-shadow: 0 0 0 5px transparent; }
+}
+.update-status {
+  font-size: 11px; color: var(--text-3);
+}
+.update-status.is-error {
+  color: var(--danger);
 }
 .btn[disabled] {
   opacity: 0.45; cursor: default; pointer-events: none;

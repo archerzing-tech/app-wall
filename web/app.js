@@ -59,8 +59,18 @@
       selectAll: "全选",
       selectNone: "取消全选",
       deleteSelected: "删除选中（{n}）",
-      clearAll: "清空全部",
+            clearAll: "清空全部",
       clearAllConfirm: "确认清空 {n} 个？",
+            settingsClearNote: "会移除墙上全部 {n} 个应用卡片，不删除磁盘文件。",
+      settingsUpdate: "应用更新",
+      updateChecking: "正在检查更新…",
+      updateLatest: "已是最新版本",
+      updateFound: "发现新版本 v{version}，正在下载…",
+      updateDownloading: "正在下载更新… {pct}%",
+      updateInstalling: "正在安装更新，安装完成后将重启…",
+      updateDone: "更新已安装，正在重启…",
+      updateFailed: "更新检查失败，请稍后再试。",
+      updateToast: "发现新版本 v{version}，到设置里安装",
       emptyBlankTitle: "墙上还什么都没有",
       emptyBlankText: "扫描一个文件夹，把装过的应用摆上来。",
       emptyQueryTitle: "没有找到匹配的应用",
@@ -106,6 +116,9 @@
       ctxEdit: "编辑用途说明",
       ctxReveal: "在文件夹中显示",
       ctxAddSpace: "加入空间",
+      ctxMoveSpace: "移动到空间",
+      ctxMoveNoTarget: "没有其他空间可移动",
+      memberMoved: "已从「{from}」移到「{to}」",
       ctxNoSpaces: "还没有空间，先点左栏 ＋",
       ctxRemoveSpace: "从当前空间移除",
       ctxDelete: "从墙上移除",
@@ -231,8 +244,18 @@
       selectAll: "Select all",
       selectNone: "Deselect all",
       deleteSelected: "Delete selected ({n})",
-      clearAll: "Clear all",
+            clearAll: "Clear all",
       clearAllConfirm: "Clear all {n}?",
+            settingsClearNote: "Removes all {n} app cards from the wall; files on disk stay.",
+      settingsUpdate: "App update",
+      updateChecking: "Checking for updates…",
+      updateLatest: "You are up to date",
+      updateFound: "Update v{version} found, downloading…",
+      updateDownloading: "Downloading update… {pct}%",
+      updateInstalling: "Installing update, the app will restart when done…",
+      updateDone: "Update installed, restarting…",
+      updateFailed: "Update check failed, please try again later.",
+      updateToast: "Update v{version} available — install it in Settings",
       emptyBlankTitle: "Nothing on the wall yet",
       emptyBlankText: "Scan a folder to put the apps you've installed up here.",
       emptyQueryTitle: "No matching apps",
@@ -278,6 +301,9 @@
       ctxEdit: "Edit purpose note",
       ctxReveal: "Show in folder",
       ctxAddSpace: "Add to space",
+      ctxMoveSpace: "Move to space",
+      ctxMoveNoTarget: "No other space to move to",
+      memberMoved: "Moved from “{from}” to “{to}”",
       ctxNoSpaces: "No spaces yet — create one from the sidebar",
       ctxRemoveSpace: "Remove from this space",
       ctxDelete: "Remove from wall",
@@ -390,11 +416,12 @@
   const state = {
     wall: null, currentSpaceId: ALL, smartFilter: null, query: "",
     view: "grid", organize: false, firstRun: false,
-    snapEnabled: false,
+    snapEnabled: true,
     kindFilter: "all", // all / desktop / cli，来自设置，全局过滤
     selection: new Set() // 整理模式下多选的卡片 id
   };
   let dragId = null;      // 正在拖的卡片 id
+  let dragRects = new Map(); // dragstart 时缓存各卡 rect，dragover 里不再逐帧量布局
   let dropHint = null;    // 当前落点意图 { id, place }，place 为 before / after / merge
   let justDragged = false; // 刚结束拖拽，吞掉随之而来的 click
   let scanState = null;   // 扫描面板临时数据 { hits, selected:Set, busy }
@@ -415,7 +442,7 @@
     ["grid", "empty", "emptyTitle", "emptyText", "scroll", "search", "searchKbd", "btnGrid", "btnList",
       "viewTitle", "viewCount", "mainHint", "crumb", "spaceList", "smartList", "sideStats", "btnNewSpace",
       "btnOrganize", "organizeIcon", "organizeLabel", "btnTheme", "btnSettings", "btnScan", "btnScanSide",
-      "dropOverlay", "statusLeft", "statusRight", "btnClearAll", "modalRoot", "menuRoot", "toast", "sideBrandSub",
+      "dropOverlay", "statusLeft", "statusRight", "modalRoot", "menuRoot", "toast", "sideBrandSub",
       "brandTitle", "sideBrandTitle", "sideSpacesTitle", "sideSmartTitle", "dropTitle", "dropSub", "dropHint",
       "btnSelectAll", "btnDeleteSelected", "appVersion", "btnEmptyQuery", "btnEmptyReset", "btnEmptyScan"]
       .forEach((id) => { dom[id] = document.getElementById(id); });
@@ -594,7 +621,7 @@
     const next = wall && typeof wall === "object" ? wall : {};
     if (!Array.isArray(next.apps)) next.apps = [];
     if (!Array.isArray(next.spaces)) next.spaces = [];
-    if (THEME_CYCLE.indexOf(next.theme) < 0) next.theme = "system";
+    if (THEME_CYCLE.indexOf(next.theme) < 0) next.theme = "dark";
     const seen = {};
     next.apps = next.apps.filter((app) => {
       if (!app || !app.id || seen[app.id]) return false;
@@ -613,7 +640,7 @@
   }
   function emptyWall() {
     return {
-      version: 1, theme: "system", apps: [],
+      version: 1, theme: "dark", apps: [],
       spaces: [{ id: ALL, name: "全部应用", color: "#818cf8", items: null }]
     };
   }
@@ -641,11 +668,41 @@
     }
     return appVersionText;
   }
+  function clearAllBtn() {
+    return modalEl ? modalEl.querySelector("#btnClearAll") : null;
+  }
   function disarmClearAll(rerender) {
     clearAllArmed = false;
     if (clearAllTimer) { window.clearTimeout(clearAllTimer); clearAllTimer = 0; }
-    if (dom.btnClearAll) dom.btnClearAll.classList.remove("is-armed");
+    const btn = clearAllBtn();
+    if (btn) {
+      btn.classList.remove("is-armed");
+      btn.textContent = t("clearAll");
+    }
     if (rerender !== false) scheduleRender();
+  }
+  function syncClearAllBtn() {
+    const btn = clearAllBtn();
+    if (!btn) return;
+    const total = state.wall ? state.wall.apps.length : 0;
+    btn.disabled = total === 0;
+    if (total === 0 && clearAllArmed) { disarmClearAll(false); return; }
+    btn.classList.toggle("is-armed", clearAllArmed && total > 0);
+    btn.textContent = clearAllArmed ? t("clearAllConfirm", { n: total }) : t("clearAll");
+  }
+  function handleClearAll() {
+    const total = state.wall ? state.wall.apps.length : 0;
+    if (!total) { toast(t("wallEmpty"), true); return; }
+    if (!clearAllArmed) {
+      clearAllArmed = true;
+      syncClearAllBtn();
+      if (clearAllTimer) window.clearTimeout(clearAllTimer);
+      clearAllTimer = window.setTimeout(() => { clearAllTimer = 0; disarmClearAll(); }, 4000);
+      return;
+    }
+    disarmClearAll(false);
+    clearWall();
+    closeModal();
   }
 
   // ---------- 渲染 ----------
@@ -813,20 +870,6 @@
     dom.btnOrganize.classList.toggle("is-active", state.organize);
     dom.organizeLabel.textContent = state.organize ? t("organizeDone") : t("organize");
     dom.organizeIcon.textContent = state.organize ? "" : "✎";
-    if (dom.btnClearAll) {
-      // 清空全部常驻底栏：用户问「支持一次全部清除」时不必先想着进整理模式。
-      // 墙上没有卡片时禁用并提示，而不是点了才报错。
-      const total = state.wall ? state.wall.apps.length : 0;
-      dom.btnClearAll.hidden = false;
-      dom.btnClearAll.disabled = total === 0;
-      if (total === 0 && clearAllArmed) disarmClearAll(false);
-      dom.btnClearAll.classList.toggle("is-armed", clearAllArmed && total > 0);
-      if (clearAllArmed) {
-        dom.btnClearAll.textContent = t("clearAllConfirm", { n: total });
-      } else if (dom.btnClearAll.textContent !== t("clearAll")) {
-        dom.btnClearAll.textContent = t("clearAll");
-      }
-    }
     if (dom.btnSelectAll) {
       dom.btnSelectAll.hidden = !state.organize;
       dom.btnSelectAll.textContent = allVisibleSelected() ? t("selectNone") : t("selectAll");
@@ -890,7 +933,7 @@
 
   // ---------- 主题 ----------
   const media = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
-  const wallTheme = () => (state.wall && state.wall.theme) || "system";
+  const wallTheme = () => (state.wall && state.wall.theme) || "dark";
   function resolvedTheme() {
     const theme = wallTheme();
     if (theme === "system") return media && media.matches ? "light" : "dark";
@@ -1035,6 +1078,31 @@
     toast(wasIn
       ? t("memberRemoved", { name: spaceLabel(space) })
       : t("memberAdded", { name: spaceLabel(space) }));
+  }
+  /*
+   * 把当前空间里的卡片原子地搬到另一个空间：一次 commit 里同时「从当前移出 + 加入目标」。
+   * 当前在「全部应用」或智能分组里时没有源空间，退化成纯加入（目标已有则不重复加）。
+   */
+  async function moveMembership(toSpaceId, appId) {
+    const to = findSpace(toSpaceId);
+    if (!to || to.id === ALL) return;
+    const from = currentSpace();
+    const fromCustom = Boolean(from && from.id !== ALL && from.id !== toSpaceId);
+    const wasInFrom = fromCustom && Array.isArray(from.items) && from.items.indexOf(appId) >= 0;
+    await commit((wall) => {
+      if (fromCustom) {
+        const src = wall.spaces.find((s) => s.id === from.id);
+        if (src && Array.isArray(src.items)) src.items = src.items.filter((id) => id !== appId);
+      }
+      const dst = wall.spaces.find((s) => s.id === toSpaceId);
+      if (dst) {
+        if (!Array.isArray(dst.items)) dst.items = [];
+        if (dst.items.indexOf(appId) < 0) dst.items.push(appId);
+      }
+    });
+    toast(wasInFrom
+      ? t("memberMoved", { from: spaceLabel(from), to: spaceLabel(to) })
+      : t("memberAdded", { name: spaceLabel(to) }));
   }
   async function removeFromSpace(spaceId, appId) {
     const space = findSpace(spaceId);
@@ -1230,12 +1298,27 @@
           esc(s.name) + (has ? " ✓" : "") + "</div>";
       });
     }
+    let moveSub = "";
+    {
+      const targets = customs.filter((s) => s.id !== state.currentSpaceId &&
+        (inCustom || !(Array.isArray(s.items) && s.items.indexOf(appId) >= 0)));
+      if (!targets.length) {
+        moveSub = '<div class="ctx-item" aria-disabled="true" style="opacity:.5">' +
+          esc(customs.length ? t("ctxMoveNoTarget") : t("ctxNoSpaces")) + "</div>";
+      } else {
+        targets.forEach((s) => {
+          moveSub += '<div class="ctx-item" data-move="' + esc(s.id) + '">' + esc(s.name) + "</div>";
+        });
+      }
+    }
     dom.menuRoot.innerHTML = '<div class="ctx" role="menu">' +
       '<div class="ctx-item" data-act="edit">' + esc(t("ctxEdit")) + "</div>" +
       '<div class="ctx-item" data-act="launch">' + esc(launchLabel(app)) + "</div>" +
       '<div class="ctx-item" data-act="reveal">' + esc(t("ctxReveal")) + '</div>' +
       '<div class="ctx-item has-sub" data-act="sub">' + esc(t("ctxAddSpace")) + '<span class="ctx-arrow" aria-hidden="true">▸</span>' +
       '<div class="ctx-sub">' + sub + "</div></div>" +
+      '<div class="ctx-item has-sub" data-act="move">' + esc(t("ctxMoveSpace")) + '<span class="ctx-arrow" aria-hidden="true">▸</span>' +
+      '<div class="ctx-sub">' + moveSub + "</div></div>" +
       '<div class="ctx-item" data-act="unlink"' + (inCustom ? "" : ' aria-disabled="true" style="opacity:.45"') +
       ">" + esc(t("ctxRemoveSpace")) + "</div>" +
       '<div class="ctx-item danger" data-act="delete">' + esc(t("ctxDelete")) + "</div></div>";
@@ -1248,7 +1331,39 @@
     const pad = 8;
     menuEl.style.left = Math.max(pad, Math.min(x, window.innerWidth - rect.width - pad)) + "px";
     menuEl.style.top = Math.max(pad, Math.min(y, window.innerHeight - rect.height - pad)) + "px";
+    // 子菜单默认往右弹，靠右边缘时整块被窗口裁掉；先量一次，超出就整菜单改往左弹，
+    // 纵向超出下边时把子菜单往上挪（量的是实际高度，CSS 上限 280px）。
+    const subs = menuEl.querySelectorAll(".ctx-sub");
+    subs.forEach((sub) => { sub.style.display = "block"; });
+    let flipSub = false;
+    subs.forEach((sub) => {
+      if (sub.getBoundingClientRect().right > window.innerWidth - pad) flipSub = true;
+    });
+    if (flipSub) menuEl.classList.add("is-sub-left");
+    subs.forEach((sub) => {
+      let subRect = sub.getBoundingClientRect();
+      if (subRect.left < pad) {
+        sub.style.right = "auto";
+        sub.style.marginRight = "0";
+        sub.style.left = (sub.offsetLeft + (pad - subRect.left)) + "px";
+        subRect = sub.getBoundingClientRect();
+      }
+      const overflow = subRect.bottom - (window.innerHeight - pad);
+      if (overflow > 0) {
+        const shift = Math.min(overflow, Math.max(0, subRect.top - pad));
+        if (shift > 0) sub.style.top = (sub.offsetTop - shift) + "px";
+      }
+      sub.style.display = "";
+    });
     menuEl.addEventListener("click", (e) => {
+      const move = e.target.closest("[data-move]");
+      if (move) {
+        e.stopPropagation();
+        const spaceId = move.getAttribute("data-move");
+        closeMenu();
+        moveMembership(spaceId, appId);
+        return;
+      }
       const toggle = e.target.closest("[data-toggle]");
       if (toggle) {
         e.stopPropagation();
@@ -1258,7 +1373,7 @@
         return;
       }
       const item = e.target.closest(".ctx-item");
-      if (!item || item.getAttribute("data-act") === "sub") return;
+      if (!item || item.getAttribute("data-act") === "sub" || item.getAttribute("data-act") === "move") return;
       const act = item.getAttribute("data-act");
       if (act === "edit") { closeMenu(); openDetail(appId); }
       else if (act === "launch") { closeMenu(); launchApp(app); }
@@ -1382,6 +1497,7 @@
   }
   function clearDragging() {
     dom.grid.querySelectorAll(".is-dragging").forEach((el) => el.classList.remove("is-dragging"));
+    dom.grid.classList.remove("is-dragging");
     if (dragId) {
       // dragend 之后浏览器可能补发一次 click，用短标记吞掉它，免得拖完弹详情。
       justDragged = true;
@@ -1389,6 +1505,7 @@
     }
     dragId = null;
     dropHint = null;
+    dragRects.clear();
     clearDropTargets();
     renderStatus();
   }
@@ -1661,14 +1778,23 @@
         '<span style="font-size:12px;opacity:.65">' + esc(t("settingsSnap")) + '</span>' +
         '<button type="button" class="seg" data-snap-toggle></button>' +
         '<span style="font-size:11px;opacity:.55">' + esc(t("settingsSnapNote")) + '</span></div>' : '') +
+      (window.bridge && window.bridge.isTauri && typeof window.bridge.checkForUpdate === "function" ?
+        '<div style="display:flex;gap:12px;align-items:center;margin-top:12px;flex-wrap:wrap">' +
+        '<span style="font-size:12px;opacity:.65">' + esc(t("settingsUpdate")) + '</span>' +
+        '<button type="button" class="btn primary" data-update-check>' + esc(t("settingsUpdate")) + '</button>' +
+        '<span id="updateStatus" class="update-status" aria-live="polite"></span></div>' : '') +
       '</div>' +
-      // 清空整面墙属于「整理」动作，放在整理模式的底栏，不塞进设置。
-      '<div class="modal-foot"><button type="button" class="btn ghost" data-act="close">' + esc(t("close")) + '</button></div></div>');
+      '<div class="modal-foot"><span class="left">' +
+      esc(t("settingsClearNote", { n: state.wall.apps.length })) +
+      '</span><button id="btnClearAll" type="button" class="btn danger"' +
+      (state.wall.apps.length ? '' : ' disabled') + '>' + esc(t("clearAll")) + '</button>' +
+      '<button type="button" class="btn ghost" data-act="close">' + esc(t("close")) + '</button></div></div>');
     wireClose(el);
     syncLangPicks();
     syncThemePicks();
     syncKindPicks();
     syncSnapToggle();
+    syncClearAllBtn();
     const pathEl = el.querySelector("#setDataPath");
     if (!window.bridge || !window.bridge.isTauri) {
       pathEl.textContent = t("settingsPreviewPath");
@@ -1685,6 +1811,8 @@
       loadAppVersion().then(() => { if (verEl) verEl.textContent = appVersionText || "—"; });
     }
     el.addEventListener("click", (e) => {
+      if (e.target.closest("#btnClearAll")) { handleClearAll(); return; }
+      if (e.target.closest("[data-update-check]")) { runUpdateCheck(el); return; }
       const snapToggle = e.target.closest("[data-snap-toggle]");
       if (snapToggle) {
         const next = !state.snapEnabled;
@@ -1717,6 +1845,58 @@
     seedBtn.addEventListener("click", seedFirstRun);
     dom.empty.appendChild(seedBtn);
     syncSeedButton();
+  }
+
+  function setUpdateStatus(el, text, isError) {
+    const node = el ? el.querySelector("#updateStatus") : null;
+    if (!node) return;
+    node.textContent = text || "";
+    node.classList.toggle("is-error", Boolean(isError));
+  }
+
+  async function runUpdateCheck(root) {
+    const el = root && root.querySelector ? root : modalEl;
+    if (!window.bridge || typeof window.bridge.checkForUpdate !== "function") return;
+    const btn = el ? el.querySelector("[data-update-check]") : null;
+    setUpdateStatus(el, t("updateChecking"));
+    if (btn) btn.disabled = true;
+    try {
+      const update = await window.bridge.checkForUpdate();
+      if (!update) {
+        setUpdateStatus(el, t("updateLatest"));
+        if (btn) btn.disabled = false;
+        return;
+      }
+      setUpdateStatus(el, t("updateFound", { version: update.version }));
+      const offProgress = window.bridge.onUpdateProgress && window.bridge.onUpdateProgress((p) => {
+        if (!p) return;
+        if (p.phase === "installing") setUpdateStatus(el, t("updateInstalling"));
+        else if (p.total) setUpdateStatus(el, t("updateDownloading", { pct: p.percent || 0 }));
+      });
+      try {
+        await window.bridge.installUpdate();
+      } finally {
+        if (offProgress) offProgress();
+      }
+      setUpdateStatus(el, t("updateDone"));
+      await window.bridge.restartAfterUpdate();
+    } catch (err) {
+      setUpdateStatus(el, t("updateFailed"), true);
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  let silentUpdateChecked = false;
+
+  function silentUpdateCheck() {
+    if (silentUpdateChecked) return;
+    silentUpdateChecked = true;
+    if (!window.bridge || typeof window.bridge.checkForUpdate !== "function") return;
+    Promise.resolve(window.bridge.checkForUpdate())
+      .then((update) => {
+        if (update && update.version) toast(t("updateToast", { version: update.version }));
+      })
+      .catch(() => {});
   }
 
   // 首启是「引导」，清空之后是「补救」——同一个按钮，两种说法。
@@ -1780,23 +1960,6 @@
     dom.btnNewSpace.addEventListener("click", () => openNewSpace());
     if (dom.btnSelectAll) dom.btnSelectAll.addEventListener("click", toggleSelectAll);
     if (dom.btnDeleteSelected) dom.btnDeleteSelected.addEventListener("click", deleteSelected);
-    if (dom.btnClearAll) {
-      dom.btnClearAll.addEventListener("click", () => {
-        const total = state.wall ? state.wall.apps.length : 0;
-        if (!total) { toast(t("wallEmpty"), true); return; }
-        if (!clearAllArmed) {
-          clearAllArmed = true;
-          dom.btnClearAll.classList.add("is-armed");
-          dom.btnClearAll.textContent = t("clearAllConfirm", { n: total });
-          if (clearAllTimer) window.clearTimeout(clearAllTimer);
-          clearAllTimer = window.setTimeout(() => { clearAllTimer = 0; disarmClearAll(); }, 4000);
-          return;
-        }
-        disarmClearAll(false);
-        dom.btnClearAll.textContent = t("clearAll");
-        clearWall();
-      });
-    }
   }
   function bindSearch() {
     const isMac = /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || "");
@@ -1893,6 +2056,11 @@
       if (!holder) { e.preventDefault(); return; }
       dragId = holder.getAttribute("data-id");
       holder.classList.add("is-dragging");
+      dom.grid.classList.add("is-dragging");
+      dragRects = new Map();
+      dom.grid.querySelectorAll("[data-id]").forEach((el) => {
+        dragRects.set(el.getAttribute("data-id"), el.getBoundingClientRect());
+      });
       try {
         e.dataTransfer.setData("text/plain", dragId);
         e.dataTransfer.effectAllowed = "move";
@@ -1903,7 +2071,7 @@
     // 落点判定：卡片上 / 下 30% 是「插到前面 / 后面」，中间 40% 是「组合成空间」。
     // 和手机上拖图标一个道理：压在别的图标上是成组，落在缝里是排序。
     const intentAt = (holder, clientY) => {
-      const rect = holder.getBoundingClientRect();
+      const rect = dragRects.get(holder.getAttribute("data-id")) || holder.getBoundingClientRect();
       const ratio = rect.height ? (clientY - rect.top) / rect.height : 0.5;
       if (ratio < 0.3) return "before";
       if (ratio > 0.7) return "after";
@@ -1917,16 +2085,22 @@
       try { e.dataTransfer.dropEffect = "move"; } catch (err) { /* 忽略 */ }
       const id = holder.getAttribute("data-id");
       const place = intentAt(holder, e.clientY);
-      const changed = !dropHint || dropHint.id !== id || dropHint.place !== place;
+      // 落点没变就直接返回：逐帧清样式 + 重加 class 会让指示滞后，看起来像拖拽延迟。
+      if (dropHint && dropHint.id === id && dropHint.place === place &&
+        (place === "merge" ? holder.classList.contains("is-merge") : holder.classList.contains("drop-target"))) return;
       dropHint = { id: id, place: place };
       clearDropTargets();
       if (place === "merge") holder.classList.add("is-merge");
       else holder.classList.add("drop-target", place === "after" ? "is-after" : "is-before");
-      if (changed) renderStatus();
+      renderStatus();
     });
     grid.addEventListener("dragleave", (e) => {
       const holder = e.target.closest("[data-id]");
-      if (holder) holder.classList.remove("drop-target", "is-merge", "is-before", "is-after");
+      if (!holder) return;
+      // 只是掠过子元素时别清：清了又要等下一次 dragover 才补回来，指示会闪。
+      if (e.relatedTarget && holder.contains(e.relatedTarget)) return;
+      holder.classList.remove("drop-target", "is-merge", "is-before", "is-after");
+      if (dropHint && dropHint.id === holder.getAttribute("data-id")) { dropHint = null; renderStatus(); }
     });
     grid.addEventListener("drop", (e) => {
       if (!dragId) return;
@@ -2043,6 +2217,7 @@
     bindGlobalKeys();
     bindDrop();
     applyTheme();
+    silentUpdateCheck();
     boot();
   }
 
