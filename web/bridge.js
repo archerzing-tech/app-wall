@@ -224,7 +224,7 @@
           return (probe && probe.version) || "";
         } catch (err) { return ""; }
       }
-      return "0.2.2";
+      return "0.2.3";
     },
 
     /// 偏好。浏览器预览也存一份，方便调界面；吸顶对预览没有实际意义。

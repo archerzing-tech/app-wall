@@ -25,7 +25,8 @@
   扫描面板:        .scan-form / .input / .scan-list / .scan-row(.is-known) / .scan-check / .scan-icon /
                   .scan-main / .scan-name / .scan-path / .scan-size / .scan-known / .scan-summary
   详情弹层:        .detail-head / .detail-icon / .detail-meta / .detail-facts / .detail-desc
-  设置弹层:        .view-toggle / .seg(.is-active) / [data-theme-pick] / [data-kind-filter] / [data-snap-toggle] / [data-update-check] / #updateStatus / .update-status(.is-error) / #btnClearAll
+  设置弹层:        .view-toggle / .seg(.is-active) / [data-theme-pick] / [data-kind-filter] / [data-snap-toggle] / [data-update-check] / #updateStatus / .update-status(.is-error)
+  主区标题:        .main-head / .main-title / .view-count / .main-hint / .main-actions / #btnClearAll
   提示:            #toast(.is-error) / #empty / #dropOverlay
   按钮:            .btn / .btn.primary / .btn.ghost / .btn.dashed / .btn.danger / .btn[disabled]
   底栏版本:        #appVersion.app-version
@@ -100,7 +101,10 @@
           <h1 id="viewTitle">全部应用</h1>
           <span id="viewCount" class="view-count">0 个应用</span>
         </div>
-        <div id="mainHint" class="main-hint">拖拽排序 · 右键更多操作</div>
+        <div class="main-actions">
+          <div id="mainHint" class="main-hint">拖拽排序 · 右键更多操作</div>
+          <button id="btnClearAll" class="btn danger" type="button" hidden>清空全部</button>
+        </div>
       </div>
 
       <section id="scroll" class="scroll">
@@ -131,7 +135,7 @@
   <footer class="statusbar">
     <span id="statusLeft">拖入应用或文件夹即可添加 · 单击卡片查看详情</span>
     <span id="statusRight">已选全部 0 个</span>
-    <span id="appVersion" class="app-version" title="应用版本">v0.2.2</span>
+    <span id="appVersion" class="app-version" title="应用版本">v0.2.3</span>
     <button id="btnSelectAll" class="btn ghost" type="button" hidden>全选</button>
     <button id="btnDeleteSelected" class="btn danger" type="button" hidden>删除选中</button>
   </footer>

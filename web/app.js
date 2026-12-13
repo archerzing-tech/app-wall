@@ -60,9 +60,9 @@
       selectNone: "取消全选",
       deleteSelected: "删除选中（{n}）",
             clearAll: "清空全部",
+      spaceCleared: "已清空「{name}」",
       clearAllConfirm: "确认清空 {n} 个？",
-            settingsClearNote: "会移除墙上全部 {n} 个应用卡片，不删除磁盘文件。",
-      settingsUpdate: "应用更新",
+            settingsUpdate: "应用更新",
       updateChecking: "正在检查更新…",
       updateLatest: "已是最新版本",
       updateFound: "发现新版本 v{version}，正在下载…",
@@ -245,9 +245,9 @@
       selectNone: "Deselect all",
       deleteSelected: "Delete selected ({n})",
             clearAll: "Clear all",
+      spaceCleared: "Cleared \"{name}\"",
       clearAllConfirm: "Clear all {n}?",
-            settingsClearNote: "Removes all {n} app cards from the wall; files on disk stay.",
-      settingsUpdate: "App update",
+            settingsUpdate: "App update",
       updateChecking: "Checking for updates…",
       updateLatest: "You are up to date",
       updateFound: "Update v{version} found, downloading…",
@@ -440,7 +440,7 @@
   const dom = {};
   function cacheDom() {
     ["grid", "empty", "emptyTitle", "emptyText", "scroll", "search", "searchKbd", "btnGrid", "btnList",
-      "viewTitle", "viewCount", "mainHint", "crumb", "spaceList", "smartList", "sideStats", "btnNewSpace",
+      "viewTitle", "viewCount", "mainHint", "btnClearAll", "crumb", "spaceList", "smartList", "sideStats", "btnNewSpace",
       "btnOrganize", "organizeIcon", "organizeLabel", "btnTheme", "btnSettings", "btnScan", "btnScanSide",
       "dropOverlay", "statusLeft", "statusRight", "modalRoot", "menuRoot", "toast", "sideBrandSub",
       "brandTitle", "sideBrandTitle", "sideSpacesTitle", "sideSmartTitle", "dropTitle", "dropSub", "dropHint",
@@ -668,31 +668,32 @@
     }
     return appVersionText;
   }
-  function clearAllBtn() {
-    return modalEl ? modalEl.querySelector("#btnClearAll") : null;
+  // 清空是「当前这个列表」的动作，不是设置项：按钮就挂在列表标题旁边，
+  // 列表为空或只剩一张卡时不出现——只剩一张时直接删那张更方便，不需要二次确认。
+  function currentListCount() {
+    return spaceApps(currentSpace()).length;
   }
   function disarmClearAll(rerender) {
     clearAllArmed = false;
     if (clearAllTimer) { window.clearTimeout(clearAllTimer); clearAllTimer = 0; }
-    const btn = clearAllBtn();
-    if (btn) {
-      btn.classList.remove("is-armed");
-      btn.textContent = t("clearAll");
+    if (dom.btnClearAll) {
+      dom.btnClearAll.classList.remove("is-armed");
+      dom.btnClearAll.textContent = t("clearAll");
     }
     if (rerender !== false) scheduleRender();
   }
   function syncClearAllBtn() {
-    const btn = clearAllBtn();
+    const btn = dom.btnClearAll;
     if (!btn) return;
-    const total = state.wall ? state.wall.apps.length : 0;
-    btn.disabled = total === 0;
-    if (total === 0 && clearAllArmed) { disarmClearAll(false); return; }
-    btn.classList.toggle("is-armed", clearAllArmed && total > 0);
-    btn.textContent = clearAllArmed ? t("clearAllConfirm", { n: total }) : t("clearAll");
+    const count = currentListCount();
+    btn.hidden = count < 2;
+    if (count < 2) { if (clearAllArmed) disarmClearAll(false); return; }
+    btn.classList.toggle("is-armed", clearAllArmed);
+    btn.textContent = clearAllArmed ? t("clearAllConfirm", { n: count }) : t("clearAll");
   }
   function handleClearAll() {
-    const total = state.wall ? state.wall.apps.length : 0;
-    if (!total) { toast(t("wallEmpty"), true); return; }
+    const count = currentListCount();
+    if (count < 2) { toast(t("wallEmpty"), true); return; }
     if (!clearAllArmed) {
       clearAllArmed = true;
       syncClearAllBtn();
@@ -701,8 +702,7 @@
       return;
     }
     disarmClearAll(false);
-    clearWall();
-    closeModal();
+    clearCurrentSpace();
   }
 
   // ---------- 渲染 ----------
@@ -769,6 +769,7 @@
     }
     if (state.organize) dom.mainHint.textContent = t("hintOrganize");
     else dom.mainHint.textContent = t("hintMain");
+    syncClearAllBtn();
   }
   function cardHtml(app) {
     const desc = app.desc ? String(app.desc) : "";
@@ -1140,6 +1141,19 @@
     scheduleRender();
   }
 
+  // 清空当前空间：「全部应用」= 清整面墙，自定义空间 = 把卡片从列表里移除。
+  function clearCurrentSpace() {
+    const space = currentSpace();
+    if (!space || space.id === ALL) return clearWall();
+    const count = spaceApps(space).length;
+    if (!count) { toast(t("wallEmpty"), true); return Promise.resolve(false); }
+    state.selection.clear();
+    return commit((wall) => {
+      const target = wall.spaces.find((s) => s.id === space.id);
+      if (target) target.items = [];
+    }, { toast: t("spaceCleared", { name: spaceLabel(space) }) });
+  }
+
   // 一次清掉墙上所有卡片：只改 apps.json，不动系统里的应用或文件。
   function clearWall() {
     if (!state.wall || !state.wall.apps.length) {
@@ -1444,6 +1458,8 @@
     state.smartFilter = null;
     // 跨空间的多选没有意义，顺手清掉，免得删到别处看不见的卡片。
     state.selection.clear();
+    // 确认态属于上一个列表，换列表就收回，别让一张卡被清空。
+    if (clearAllArmed) disarmClearAll(false);
     scheduleRender();
   }
   function toggleSmart(key) {
@@ -1784,17 +1800,13 @@
         '<button type="button" class="btn primary" data-update-check>' + esc(t("settingsUpdate")) + '</button>' +
         '<span id="updateStatus" class="update-status" aria-live="polite"></span></div>' : '') +
       '</div>' +
-      '<div class="modal-foot"><span class="left">' +
-      esc(t("settingsClearNote", { n: state.wall.apps.length })) +
-      '</span><button id="btnClearAll" type="button" class="btn danger"' +
-      (state.wall.apps.length ? '' : ' disabled') + '>' + esc(t("clearAll")) + '</button>' +
-      '<button type="button" class="btn ghost" data-act="close">' + esc(t("close")) + '</button></div></div>');
+      '<div class="modal-foot"><button type="button" class="btn ghost" data-act="close">' +
+      esc(t("close")) + '</button></div></div>');
     wireClose(el);
     syncLangPicks();
     syncThemePicks();
     syncKindPicks();
     syncSnapToggle();
-    syncClearAllBtn();
     const pathEl = el.querySelector("#setDataPath");
     if (!window.bridge || !window.bridge.isTauri) {
       pathEl.textContent = t("settingsPreviewPath");
@@ -1811,7 +1823,6 @@
       loadAppVersion().then(() => { if (verEl) verEl.textContent = appVersionText || "—"; });
     }
     el.addEventListener("click", (e) => {
-      if (e.target.closest("#btnClearAll")) { handleClearAll(); return; }
       if (e.target.closest("[data-update-check]")) { runUpdateCheck(el); return; }
       const snapToggle = e.target.closest("[data-snap-toggle]");
       if (snapToggle) {
@@ -1960,6 +1971,7 @@
     dom.btnNewSpace.addEventListener("click", () => openNewSpace());
     if (dom.btnSelectAll) dom.btnSelectAll.addEventListener("click", toggleSelectAll);
     if (dom.btnDeleteSelected) dom.btnDeleteSelected.addEventListener("click", deleteSelected);
+    if (dom.btnClearAll) dom.btnClearAll.addEventListener("click", handleClearAll);
   }
   function bindSearch() {
     const isMac = /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent || "");

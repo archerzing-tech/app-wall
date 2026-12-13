@@ -284,6 +284,13 @@ html[data-tauri] .titlebar {
 .main-hint {
   flex: none; font-size: 10.5px; color: var(--text-3); opacity: 0.85; white-space: nowrap;
 }
+.main-actions {
+  display: flex; align-items: center; gap: 10px; flex: none;
+}
+#btnClearAll {
+  padding: 4px 10px; font-size: 11px; line-height: 1.4;
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+}
 .scroll {
   /* 顶部留 10px：首行卡片 hover 上浮 4px 时不会被滚动区上沿裁掉（看起来像被 header 遮住） */
   min-height: 0; padding: 10px 22px 24px; overflow: auto; overflow-x: hidden;
