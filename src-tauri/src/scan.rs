@@ -11,6 +11,8 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "windows")]
+use std::process::Command;
 
 /// 单次扫描上限（规格 §5.4）：大目录不至于把界面拖死。
 pub const SCAN_LIMIT: usize = 60;
@@ -190,21 +192,8 @@ fn is_app_package(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// 自带卸载程序不是「应用」：它是应用的一部分，扫到了也不该成为墙上的卡片。
-/// 覆盖 macOS 的「卸载 X.app」「X Uninstaller.app」、Windows 的
-/// `unins000.exe` / `uninstall.exe`，以及名字里带中文「卸载」的条目。
-pub fn is_uninstaller(path: &Path) -> bool {
-    let name = path
-        .file_stem()
-        .and_then(|name| name.to_str())
-        .unwrap_or("")
-        .to_lowercase();
-    if name.is_empty() {
-        return false;
-    }
-    const MARKS: &[&str] = &["uninstall", "unins", "卸载"];
-    MARKS.iter().any(|mark| name.contains(mark))
-}
+/// 复用 kind 层的判定：卸载程序不上墙。放这里 re-export 是为了不改动既有调用点。
+pub use crate::kind::is_uninstaller;
 
 fn is_launchable_file(path: &Path) -> bool {
     matches!(
@@ -292,25 +281,81 @@ fn finish(found: Vec<PathBuf>, icon_cache: &Path) -> Vec<ScanHit> {
     hits
 }
 
+/// Windows：把桌面快捷方式解析成它指向的真实 exe。
+/// 拖进来的 .lnk 只是指针，卡片要显示目标应用的名字/版本/图标，而不是 *.lnk 自身。
+#[cfg(target_os = "windows")]
+fn resolve_shortcut(path: &Path) -> Option<PathBuf> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    if !path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("lnk"))
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    // PowerShell 单引号字符串里的单引号用 '' 转义。
+    let quoted = path.to_string_lossy().replace('\'', "''");
+    // 中文路径在 stdout 上会被 PowerShell 按系统 ANSI(GBK) 输出，Rust 用 UTF-8 解就乱码。
+    // 写入临时 UTF-8 文件再读回，彻底绕开控制台编码。
+    let tmp = std::env::temp_dir().join(format!("appwall-lnk-{}.txt", std::process::id()));
+    let tmp_q = tmp.to_string_lossy().replace('\'', "''");
+    let script = format!(
+        "$sh = New-Object -ComObject WScript.Shell; $sc = $sh.CreateShortcut('{}'); \
+         $t = $sc.TargetPath; if ($t -and (Test-Path -LiteralPath $t)) {{ \
+         [IO.File]::WriteAllText('{}', $t, (New-Object Text.UTF8Encoding($false))) }}",
+        quoted, tmp_q
+    );
+    // 清理上次崩溃/失败留下的临时结果，避免本次解析失败时误读成旧目标。
+    let _ = std::fs::remove_file(&tmp);
+    let Ok(output) = Command::new("powershell")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .output()
+    else {
+        return None;
+    };
+    if !output.status.success() {
+        return None;
+    }
+    let text = std::fs::read_to_string(&tmp).ok()?;
+    let _ = std::fs::remove_file(&tmp);
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(text))
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn resolve_shortcut(_path: &Path) -> Option<PathBuf> {
+    None
+}
+
 fn describe(path: &Path, _now: i64) -> ScanHit {
-    let raw_name = path
+    // 快捷方式解析成目标 exe 后再描述：名字、版本、大小、类型都取自真实应用。
+    // 解析不到（目标已删除 / 非 Windows）就退回原路径，行为不变。
+    let app_path = resolve_shortcut(path).unwrap_or_else(|| path.to_path_buf());
+    let raw_name = app_path
         .file_stem()
         .and_then(|n| n.to_str())
         .unwrap_or("未知应用")
         .to_string();
-    let (used_at, spot_size) = sys::spotlight_usage(&path.to_string_lossy());
-    let bytes = spot_size.unwrap_or_else(|| dir_bytes(path, 0));
+    let (used_at, spot_size) = sys::spotlight_usage(&app_path.to_string_lossy());
+    let bytes = spot_size.unwrap_or_else(|| dir_bytes(&app_path, 0));
     ScanHit {
-        id: stable_id(&path.to_string_lossy()),
+        id: stable_id(&app_path.to_string_lossy()),
         name: raw_name.clone(),
-        path: path.to_string_lossy().to_string(),
-        version: icons::bundle_version(path).unwrap_or_default(),
-        exec: executable_for(path),
-        kind: kind::detect(path),
+        path: app_path.to_string_lossy().to_string(),
+        version: icons::bundle_version(&app_path).unwrap_or_default(),
+        exec: executable_for(&app_path),
+        kind: kind::detect(&app_path),
         size: format_size(bytes),
         icon: String::new(),
         category: guess_category(&raw_name),
-        desc: guess_desc(&raw_name, kind::detect(path)),
+        desc: guess_desc(&raw_name, kind::detect(&app_path)),
         color: palette_color(&raw_name),
         used_at: used_at.unwrap_or(0),
     }

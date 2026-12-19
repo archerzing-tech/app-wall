@@ -239,6 +239,13 @@ html[data-tauri] .titlebar {
 .side-label {
   flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
+.space-del {
+  flex: none; opacity: 0; font-size: 12px; line-height: 1; padding: 2px 4px; border-radius: 5px;
+  color: var(--text-3); cursor: pointer; transition: opacity 0.14s, color 0.14s, background 0.14s;
+}
+.side-item:hover .space-del, .space-del:focus-visible { opacity: 1; }
+.space-del:hover { color: #ef4444; background: var(--hover); }
+.side-item.is-active .space-del { color: var(--text-2); }
 .side-count {
   flex: none; font-size: 10.5px; color: var(--text-3);
 }

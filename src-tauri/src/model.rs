@@ -145,8 +145,17 @@ impl Wall {
             }
             app.refresh_usage(now);
         }
-        // 同一安装路径重复导入时保留第一条，避免出现两张一样的卡片。
+        // 同一安装路径重复导入时保留第一条，避免出现两张一样的卡片；
+        // 同时清掉已入库的卸载程序卡片（扫描入口虽已过滤，老数据里可能残留）。
         self.apps.retain(|app| {
+            if crate::kind::is_uninstaller_name(&app.name)
+                || crate::kind::is_uninstaller_name(Path::new(&app.path)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(""))
+            {
+                return false;
+            }
             if seen.iter().any(|id| id == &app.id) {
                 return false;
             }
@@ -290,6 +299,19 @@ mod tests {
             &vec!["a1".to_string()]
         );
         assert!(wall.spaces[0].items.is_none());
+    }
+
+    #[test]
+    fn normalize_removes_uninstaller_cards_from_existing_wall() {
+        let mut wall = Wall::empty();
+        wall.apps.push(app("a1", "/Applications/Argus/argus.app", "正常应用"));
+        wall.apps.push(app("u1", "/Applications/Argus/uninstall.exe", "卸载"));
+        wall.apps.push(app("u2", "/Applications/CompressO/Uninstall CompressO.lnk", "卸载"));
+        wall.apps.push(app("u3", "/Applications/FlClash/unins000.exe", "卸载"));
+        wall.apps.push(app("u4", "/Applications/Foo/卸载 Foo.app", "卸载"));
+        wall.normalize(1_700_000_000);
+        assert_eq!(wall.apps.len(), 1);
+        assert_eq!(wall.apps[0].id, "a1");
     }
 
     #[test]

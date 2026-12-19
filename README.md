@@ -6,7 +6,7 @@
 > 装过的应用，过一段时间就忘了是干什么的。
 > 每张卡片上永远有一句人话的用途说明和安装位置；应用可以自由组合成自己的「空间」；整个文件夹一次扫描导入。
 
-![应用墙 · 网格视图](docs/screenshots/01-grid.jpg)
+![应用墙 · 首页](docs/screenshots/home.png)
 
 macOS / Windows 桌面应用 · Tauri 2（Rust 外壳）+ 原生 JS 前端（无框架、无构建、无 npm 依赖）。
 体积约 5 MB，内存占用是 Electron 方案的零头。
@@ -17,28 +17,6 @@ macOS / Windows 桌面应用 · Tauri 2（Rust 外壳）+ 原生 JS 前端（无
 - **系统分类不合用**：自己建「工作台」「设计稿」「影音」这类空间，一个应用可以同时在多个空间里。
 - **懒得一个个加**：扫描 `/Applications` 或任意目录，勾选批量导入，图标、大小、最近使用时间都是真的。
 - **很久没碰的应用藏在角落**：智能分组按真实使用记录分出「最近在用 / 很久没用 / 忘了是啥」。
-
-## 截图
-
-| 列表视图 | 详情与描述编辑 |
-| --- | --- |
-| ![列表视图](docs/screenshots/02-list.jpg) | ![详情](docs/screenshots/03-detail.jpg) |
-
-| 卡片内联编辑 | 空间 + 智能分组交集 |
-| --- | --- |
-| ![内联编辑](docs/screenshots/04-inline-edit.jpg) | ![空间过滤](docs/screenshots/05-space-filter.jpg) |
-
-| 整理模式（点右上角 ✕ 从空间移除） | 右键菜单：加入空间 / 编辑说明 |
-| --- | --- |
-| ![整理模式](docs/screenshots/06-organize.jpg) | ![右键菜单](docs/screenshots/07-context-menu.jpg) |
-
-| 扫描文件夹导入 | 浅色主题 |
-| --- | --- |
-| ![扫描](docs/screenshots/08-scan.jpg) | ![浅色主题](docs/screenshots/09-light.jpg) |
-
-空状态会直接给一个「扫描本机应用目录」的入口，不用先看文档：
-
-![空状态](docs/screenshots/10-empty.jpg)
 
 ## 功能
 
@@ -118,7 +96,7 @@ cargo clippy --all-targets -- -D warnings
 ```bash
 node tools/interact-check.mjs                          # 24 项交互断言
 node tools/preview-check.mjs http://127.0.0.1:8791/index.html /tmp/aw   # 渲染快照
-node tools/make-screenshots.mjs                        # 重新生成本 README 的截图
+node tools/make-home-screenshot.mjs                    # 重新生成 README 首页大图（Windows / macOS 均可）
 ```
 
 真机探针（本机 screencapture 无屏幕录制权限时，用它核对原生窗口里到底画了什么）：

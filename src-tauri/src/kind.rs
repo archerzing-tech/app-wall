@@ -121,6 +121,29 @@ pub fn is_executable_file(path: &Path) -> bool {
     read_head(path, 2).starts_with(b"#!")
 }
 
+/// 自带卸载程序不是「应用」：它是应用的一部分，不该成为墙上的卡片。
+/// 覆盖 macOS 的「卸载 X.app」「X Uninstaller.app」、Windows 的
+/// `unins000.exe` / `uninstall.exe`，以及名字里带中文「卸载」的条目。
+/// 放在纯判定层，扫描入口与已入库数据的 normalize 共用同一把尺子。
+/// 按名字或路径字符串判断是否为卸载程序（卡片数据里名字和路径可能不一致，
+/// 例如名字叫「Uninstall CompressO」但路径是 .lnk，两个都要查）。
+pub fn is_uninstaller_name(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    if lower.is_empty() {
+        return false;
+    }
+    const MARKS: &[&str] = &["uninstall", "unins", "卸载"];
+    MARKS.iter().any(|mark| lower.contains(mark))
+}
+
+pub fn is_uninstaller(path: &Path) -> bool {
+    let name = path
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    is_uninstaller_name(name)
+}
+
 /// 类型判定。调用方只传应用候选路径（`.app` 包、可执行文件或快捷方式）。
 pub fn detect(path: &Path) -> AppKind {
     if is_desktop_shell(path) {

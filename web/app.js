@@ -132,6 +132,10 @@
       memberAdded: "已加入「{name}」",
       memberRemoved: "已从「{name}」移出",
       spaceRemoved: "已从「{name}」移除",
+      spaceDel: "删除空间「{name}」",
+      spaceDelConfirm: "确认删除空间「{name}」？其中的应用不会被删除。",
+      spaceDeleted: "已删除空间「{name}」；其中的应用没有删除。",
+      delete: "删除",
       deletedOne: "已从墙上移除「{name}」；系统里的应用没有删",
       deletedMany: "已从墙上移除 {n} 个应用；系统里的文件没有删",
       wallEmpty: "墙上已经没有应用了",
@@ -317,6 +321,10 @@
       memberAdded: "Added to “{name}”",
       memberRemoved: "Removed from “{name}”",
       spaceRemoved: "Removed from “{name}”",
+      spaceDel: "Delete space “{name}”",
+      spaceDelConfirm: "Delete space “{name}”? The apps inside it won't be deleted.",
+      spaceDeleted: "Deleted space “{name}”; the apps inside were not deleted.",
+      delete: "Delete",
       deletedOne: "Removed “{name}” from the wall; nothing on disk was deleted",
       deletedMany: "Removed {n} apps from the wall; files on disk were not touched",
       wallEmpty: "The wall is already empty",
@@ -722,13 +730,15 @@
 
   // 左栏两种条目长得一模一样（只有 data 属性和是否加 .smart 不同），
   // 抽一个模板函数，省得两份 HTML 各改一半。
-  function sideItem(attrs, color, label, count, isOn) {
+  function sideItem(attrs, color, label, count, isOn, del) {
     return '<button type="button" class="side-item' + attrs.extra + (isOn ? " is-active" : "") +
       '" ' + attrs.name + '="' + esc(attrs.value) + '" aria-pressed="' + (isOn ? "true" : "false") +
       '"' + (attrs.title ? ' title="' + esc(attrs.title) + '"' : "") + ">" +
       '<span class="dot" aria-hidden="true" style="' + dotStyle(color) + '"></span>' +
       '<span class="side-label">' + esc(label) + "</span>" +
-      '<span class="side-count">' + count + "</span></button>";
+      '<span class="side-count">' + count + "</span>" +
+      (del ? '<span class="space-del" role="button" tabindex="0" data-space-del="' + esc(del.id) +
+        '" title="' + esc(del.title) + '" aria-label="' + esc(del.title) + '">✕</span>' : "") + "</button>";
   }
   function renderSpaces() {
     dom.spaceList.innerHTML = state.wall.spaces.map((space) => sideItem(
@@ -736,7 +746,8 @@
       space.color,
       spaceLabel(space),
       spaceApps(space).length,
-      state.currentSpaceId === space.id
+      state.currentSpaceId === space.id,
+      space.id !== ALL ? { id: space.id, title: t("spaceDel", { name: spaceLabel(space) }) } : null
     )).join("");
   }
   function renderSmart() {
@@ -1452,6 +1463,34 @@
       if (e.key === "Enter") { e.preventDefault(); create(); }
     });
   }
+  // 删除空间只动 wall.spaces：卡片只是被引用，留在墙上；后端 normalize 也会清悬空引用。
+  async function deleteSpace(spaceId) {
+    const space = findSpace(spaceId);
+    if (!space || space.id === ALL) return;
+    const name = spaceLabel(space);
+    const el = openModal('<div class="modal"><div class="modal-head"><strong>' + esc(t("spaceDel", { name: name })) + '</strong>' +
+      '<button type="button" class="modal-x" aria-label="' + esc(t("close")) + '">✕</button></div>' +
+      '<div class="modal-body"><p style="margin:0;opacity:.75;font-size:13px">' + esc(t("spaceDelConfirm", { name: name })) + '</p></div>' +
+      '<div class="modal-foot"><button type="button" class="btn ghost" data-act="cancel">' + esc(t("cancel")) + '</button>' +
+      '<button type="button" class="btn danger" data-act="confirm">' + esc(t("delete")) + '</button></div></div>');
+    wireClose(el);
+    el.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-act]");
+      if (!btn) return;
+      const act = btn.getAttribute("data-act");
+      if (act === "cancel") { closeModal(); return; }
+      closeModal();
+      commit((wall) => {
+        wall.spaces = wall.spaces.filter((s) => s.id !== spaceId);
+      }).then((ok) => {
+        if (!ok) return;
+        if (state.currentSpaceId === spaceId) state.currentSpaceId = ALL;
+        state.smartFilter = null;
+        scheduleRender();
+        toast(t("spaceDeleted", { name: name }));
+      });
+    });
+  }
   function switchSpace(spaceId) {
     state.currentSpaceId = spaceId;
     // 换空间就清掉智能分组，否则「工作台 ∩ 几乎忘了」可能空得莫名其妙。
@@ -1992,8 +2031,19 @@
   }
   function bindSidebar() {
     dom.spaceList.addEventListener("click", (e) => {
+      const del = e.target.closest("[data-space-del]");
+      if (del) {
+        e.stopPropagation();
+        deleteSpace(del.getAttribute("data-space-del"));
+        return;
+      }
       const item = e.target.closest("[data-space]");
       if (item) switchSpace(item.getAttribute("data-space"));
+    });
+    dom.spaceList.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const del = e.target.closest("[data-space-del]");
+      if (del) { e.preventDefault(); e.stopPropagation(); deleteSpace(del.getAttribute("data-space-del")); }
     });
     dom.smartList.addEventListener("click", (e) => {
       const item = e.target.closest("[data-smart]");
