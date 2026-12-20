@@ -13,7 +13,9 @@
   const VIEW_KEY = "appwall.view";
   const THEME_CYCLE = ["dark", "light", "system"];
   const PALETTE = ["#6366f1", "#ec4899", "#14b8a6", "#f59e0b", "#3b82f6", "#8b5cf6", "#22c55e", "#f97316"];
-  const EMOJI = { "开发": "🧩", "设计": "🎨", "影音": "▶", "工具": "🧰", "其他": "📦" };
+  const EMOJI = { "开发": "🧩", "设计": "🎨", "影音": "▶", "工具": "🧰", "其他": "📦", "AI": "🤖", "影视制作": "🎞️" };
+  // 卡片上可勾选的分类候选；一个应用可以同时属于多个。
+  const CATEGORIES = ["开发", "设计", "影音", "工具", "AI", "影视制作", "其他"];
   // 智能分组：纯运行时判定，绝不写进 wall（写进去第二天就是过期数据）。
   const SMART = [
     { id: "recent", labelKey: "smartRecent", hintKey: "smartRecentHint", color: "#22c55e" },
@@ -211,7 +213,14 @@
       catDesign: "设计",
       catMedia: "影音",
       catTools: "工具",
-      catOther: "其他"
+      catAi: "AI",
+      catFilm: "影视制作",
+      catOther: "其他",
+      detailCats: "分类（可多选）",
+      detailSpaces: "所属空间（可多选）",
+      catLeastOne: "至少保留一个分类",
+      installing: "安装中…",
+      installed: "安装完成"
     },
     en: {
       brand: "App Wall",
@@ -400,7 +409,14 @@
       catDesign: "Design",
       catMedia: "Media",
       catTools: "Tools",
-      catOther: "Other"
+      catAi: "AI",
+      catFilm: "Film",
+      catOther: "Other",
+      detailCats: "Categories (multi-select)",
+      detailSpaces: "Spaces (multi-select)",
+      catLeastOne: "Keep at least one category",
+      installing: "Installing…",
+      installed: "Installed"
     }
   };
   let lang = "zh";
@@ -426,7 +442,8 @@
     view: "grid", organize: false, firstRun: false,
     snapEnabled: true,
     kindFilter: "all", // all / desktop / cli，来自设置，全局过滤
-    selection: new Set() // 整理模式下多选的卡片 id
+    selection: new Set(), // 整理模式下多选的卡片 id
+    installingIds: new Set() // 刚加入、正在后台取图标/名字的卡片 id
   };
   let dragId = null;      // 正在拖的卡片 id
   let dragRects = new Map(); // dragstart 时缓存各卡 rect，dragover 里不再逐帧量布局
@@ -488,8 +505,15 @@
   function catLabel(category) {
     const raw = String(category || "").trim() || "工具";
     const table = MESSAGES[lang] || {};
-    const key = { "开发": "catDev", "设计": "catDesign", "影音": "catMedia", "工具": "catTools", "其他": "catOther" }[raw];
+    const key = { "开发": "catDev", "设计": "catDesign", "影音": "catMedia", "工具": "catTools", "其他": "catOther", "AI": "catAi", "影视制作": "catFilm" }[raw];
     return (key && table[key]) || raw;
+  }
+  // 一张卡的全部分类：优先多值字段，老数据退回单值 category。
+  function appCategories(app) {
+    if (!app) return [];
+    const list = Array.isArray(app.categories) ? app.categories.filter((c) => typeof c === "string" && c.trim()) : [];
+    if (list.length) return list;
+    return app.category ? [String(app.category)] : ["工具"];
   }
   function usageLabel(app) {
     const d = daysOf(app);
@@ -613,7 +637,8 @@
   function matchesQuery(app, query) {
     const q = String(query || "").trim().toLowerCase();
     if (!q) return true;
-    return [app.name, app.desc, app.path, app.category]
+    const cats = appCategories(app).map(catLabel).join(" ");
+    return [app.name, app.desc, app.path, app.category, cats]
       .some((field) => String(field == null ? "" : field).toLowerCase().indexOf(q) >= 0);
   }
 
@@ -785,21 +810,25 @@
   function cardHtml(app) {
     const desc = app.desc ? String(app.desc) : "";
     const selected = state.organize && state.selection.has(app.id);
-    let html = '<div class="card' + (selected ? " is-selected" : "") + '" data-id="' + esc(app.id) +
+    const installing = state.installingIds.has(app.id);
+    const cats = appCategories(app).map(catLabel).join(" · ");
+    let html = '<div class="card' + (selected ? " is-selected" : "") + (installing ? " is-installing" : "") + '" data-id="' + esc(app.id) +
       '" tabindex="0" draggable="true" role="button" aria-pressed="' + (selected ? "true" : "false") +
       '" aria-label="' + esc(app.name) + '" style="--c:' + safeColor(app.color) + '">' +
       '<span class="badge' + (isCli(app) ? " is-cli" : "") + '">' +
-      esc(catLabel(app.category)) + " · " + (isCli(app) ? t("kindCli") : t("kindDesktop")) + "</span>";
+      esc(cats) + " · " + (isCli(app) ? t("kindCli") : t("kindDesktop")) + "</span>";
     // 整理模式才挂删除钮，平时避免误触。
     if (state.organize) html += '<button type="button" class="del-btn" data-act="del" title="' + t("cardRemove") + '" aria-label="' + t("cardRemove") + '">✕</button>';
     html += '<button type="button" class="edit-btn" data-act="edit" title="' + t("cardEdit") + '" aria-label="' + t("cardEdit") + '">✎</button>' +
-      '<div class="card-icon' + iconClass(app) + '">' + iconInner(app) + "</div>" +
-      '<div class="card-name"><span class="card-name-text">' + mark(app.name, state.query) + "</span>" +
-      (app.version ? '<span class="card-version" title="' + esc(t("cardVersion", { version: app.version })) + '">v' + esc(app.version) + "</span>" : "") +
+      '<div class="card-icon' + iconClass(app) + '">' + iconInner(app) +
+      (installing ? '<span class="install-ring" aria-hidden="true"></span>' : "") + "</div>" +
+      '<div class="card-name"><span class="card-name-text">' +
+      (installing ? '<span class="installing-label">' + t("installing") + "</span>" : mark(app.name, state.query)) + "</span>" +
+      (app.version && !installing ? '<span class="card-version" title="' + esc(t("cardVersion", { version: app.version })) + '">v' + esc(app.version) + "</span>" : "") +
       "</div>" +
       '<div class="card-desc' + (desc ? "" : " is-empty") + '">' +
-      (desc ? mark(desc, state.query) : t("cardNoDesc")) + "</div>" +
-      '<div class="card-path">' + mark(app.path || "", state.query) + "</div></div>";
+      (installing ? "" : desc ? mark(desc, state.query) : t("cardNoDesc")) + "</div>" +
+      '<div class="card-path">' + (installing ? "" : mark(app.path || "", state.query)) + "</div></div>";
     return html;
   }
   function usedClass(app) {
@@ -809,11 +838,14 @@
   }
   function rowHtml(app) {
     const selected = state.organize && state.selection.has(app.id);
-    return '<div class="row' + (app.desc ? "" : " is-empty") + (selected ? " is-selected" : "") + '" data-id="' + esc(app.id) +
+    const installing = state.installingIds.has(app.id);
+    return '<div class="row' + (app.desc ? "" : " is-empty") + (selected ? " is-selected" : "") + (installing ? " is-installing" : "") + '" data-id="' + esc(app.id) +
       '" tabindex="0" draggable="true" role="button" aria-label="' + esc(app.name) +
       '" style="--c:' + safeColor(app.color) + '">' +
-      '<div class="row-icon' + iconClass(app) + '">' + iconInner(app) + "</div>" +
-      '<div class="row-main"><div class="row-name">' + mark(app.name, state.query) +
+      '<div class="row-icon' + iconClass(app) + '">' + iconInner(app) +
+      (installing ? '<span class="install-ring" aria-hidden="true"></span>' : "") + "</div>" +
+      '<div class="row-main"><div class="row-name">' +
+      (installing ? '<span class="installing-label">' + t("installing") + "</span>" : mark(app.name, state.query)) +
       '<span class="kind-tag' + (isCli(app) ? " is-cli" : "") + '">' + (isCli(app) ? t("kindCli") : t("kindDesktop")) + "</span>" +
       (app.version ? '<span class="kind-tag">v' + esc(app.version) + "</span>" : "") + "</div>" +
       '<div class="row-desc">' + (app.desc ? mark(app.desc, state.query) : t("cardNoDesc")) + "</div></div>" +
@@ -1252,6 +1284,16 @@
     const x = el.querySelector(".modal-x");
     if (x) x.addEventListener("click", closeModal);
   }
+  // 详情里的多选 chip：data-key 是分类名或空间 id，data-group 区分两组。
+  function chipHtml(label, on, key, group) {
+    return '<button type="button" class="chip' + (on ? " is-on" : "") + '" data-chip="' + esc(key) +
+      '" data-group="' + group + '" aria-pressed="' + (on ? "true" : "false") + '">' + esc(label) + "</button>";
+  }
+  function toggleChipClass(btn) {
+    const on = btn.classList.toggle("is-on");
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    return on;
+  }
 
   // ---------- 详情弹层 ----------
   function openDetail(appId) {
@@ -1264,13 +1306,20 @@
       .map(([label, value]) => "<div><span>" + esc(label) + "</span><code>" + esc(value || "—") + "</code></div>").join("");
     const el = openModal('<div class="modal"><div class="modal-head"><div class="detail-head">' +
       '<div class="detail-icon' + iconClass(app) + '">' + iconInner(app) + "</div>" +
-      '<div class="detail-meta"><strong>' + esc(app.name) + "</strong><span>" + esc(catLabel(app.category)) +
+      '<div class="detail-meta"><strong>' + esc(app.name) + "</strong><span>" + esc(appCategories(app).map(catLabel).join(" · ")) +
       " · " + esc(t("notInstalledNote")) + " · " + esc(app.size || "—") + "</span></div></div>" +
       '<button type="button" class="modal-x" aria-label="' + esc(t("close")) + '">✕</button></div><div class="modal-body">' +
       '<div class="detail-desc"><textarea class="desc-input" rows="3" maxlength="' + LIMIT +
       '" placeholder="' + esc(t("descPlaceholder")) + '"></textarea>' +
       '<div class="desc-meta"><span class="desc-hint">' + esc(t("descHintDetail")) + "</span>" +
-      '<span class="desc-count">0/' + LIMIT + '</span></div></div><div class="detail-facts">' + facts + "</div></div>" +
+      '<span class="desc-count">0/' + LIMIT + '</span></div></div>' +
+      '<div class="chip-section"><div class="chip-title">' + esc(t("detailCats")) + '</div><div class="chip-list" id="detailCats">' +
+      CATEGORIES.map((c) => chipHtml(c, appCategories(app).indexOf(c) >= 0, c, "cat")).join("") +
+      '</div></div><div class="chip-section"><div class="chip-title">' + esc(t("detailSpaces")) + '</div><div class="chip-list" id="detailSpaces">' +
+      state.wall.spaces.filter((s) => s.id !== ALL).map((s) =>
+        chipHtml(s.name, Array.isArray(s.items) && s.items.indexOf(appId) >= 0, s.id, "space")).join("") +
+      "</div></div>" +
+      '<div class="detail-facts">' + facts + "</div></div>" +
       '<div class="modal-foot"><button type="button" class="btn primary" data-act="launch">' + esc(launchLabel(app)) + '</button>' +
       '<button type="button" class="btn ghost" data-act="reveal">' + esc(t("reveal")) + '</button>' +
       '<button type="button" class="btn ghost" data-act="save">' + esc(t("save")) + "</button></div>");
@@ -1287,6 +1336,33 @@
       toast(t("descSaved"));
     };
     el.addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-chip]");
+      if (chip) {
+        const key = chip.getAttribute("data-chip");
+        const group = chip.getAttribute("data-group");
+        const on = toggleChipClass(chip);
+        if (group === "cat") {
+          // 至少保留一个分类：取消最后一个时回滚并提示。
+          if (!on && el.querySelectorAll('#detailCats .chip.is-on').length === 0) {
+            toggleChipClass(chip);
+            toast(t("catLeastOne"), true);
+            return;
+          }
+          commit((wall) => {
+            const target = wall.apps.find((item) => item.id === appId);
+            if (!target) return;
+            const list = appCategories(target).slice();
+            const idx = list.indexOf(key);
+            if (on && idx < 0) list.push(key);
+            else if (!on && idx >= 0) list.splice(idx, 1);
+            target.categories = list;
+            if (list.length) target.category = list[0];
+          });
+        } else {
+          toggleMembership(key, appId);
+        }
+        return;
+      }
       const btn = e.target.closest("[data-act]");
       if (!btn) return;
       const act = btn.getAttribute("data-act");
@@ -1586,6 +1662,26 @@
     });
   }
   const spaceTargetId = () => (state.currentSpaceId === ALL ? null : state.currentSpaceId);
+  // 新卡片进入「安装中」：图标区转圈、文案显示进度，直到后台补全完成或超时。
+  const installTimers = new Map();
+  function markInstalling(ids) {
+    if (!Array.isArray(ids)) return;
+    ids.forEach((id) => {
+      state.installingIds.add(id);
+      // 兜底：补全失败也不能一直转圈，8 秒后强制结束。
+      if (installTimers.has(id)) window.clearTimeout(installTimers.get(id));
+      installTimers.set(id, window.setTimeout(() => finishInstalling(id), 8000));
+    });
+  }
+  function finishInstalling(id) {
+    if (!state.installingIds.delete(id)) return;
+    if (installTimers.has(id)) { window.clearTimeout(installTimers.get(id)); installTimers.delete(id); }
+    scheduleRender();
+  }
+  function finishInstallingAll(ids) {
+    if (!Array.isArray(ids)) return;
+    ids.forEach(finishInstalling);
+  }
   function hasFiles(e) {
     const dt = e && e.dataTransfer;
     if (!dt || !dt.types) return false;
@@ -1602,14 +1698,27 @@
       if (!hits || !hits.length) { toast(t("dropNothing"), true); return; }
       const result = await window.bridge.importApps(hits, spaceTargetId());
       if (result && result.wall && Array.isArray(result.wall.apps)) state.wall = normalizeWall(result.wall);
+      const fresh = result && Array.isArray(result.freshIds) ? result.freshIds : [];
+      markInstalling(fresh);
       scheduleRender();
       const hidden = state.kindFilter !== "all" && hits.some((hit) =>
         (hit.kind === "cli" ? "cli" : "desktop") !== state.kindFilter);
-      flashNewCards(result && result.freshIds);
+      flashNewCards(fresh);
       toast(t("imported", {
         added: result ? result.added : hits.length,
         skipped: result ? result.skipped : 0
       }) + (hidden ? t("importedHidden") : ""));
+      // 卡片已经上墙，慢活（解析快捷方式/图标/大小）挪到后台，拿到结果再收起安装态。
+      if (typeof window.bridge.resolveDropped === "function") {
+        try {
+          const enriched = await window.bridge.resolveDropped(hits);
+          if (enriched && Array.isArray(enriched.apps)) {
+            state.wall = normalizeWall(enriched);
+            finishInstallingAll(fresh);
+            scheduleRender();
+          }
+        } catch (err) { /* 补全失败由超时兜底收起安装态，卡片已可用 */ }
+      }
     } catch (err) {
       toast(errText(err), true);
     }

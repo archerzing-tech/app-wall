@@ -48,6 +48,9 @@ pub struct ScanHit {
     /// 导入时自动代写的用途说明，用户可以随时改。
     pub desc: String,
     pub category: String,
+    /// 扫描时按关键词命中的多个分类，例如同时命中 AI 与影视制作。
+    #[serde(default)]
+    pub categories: Vec<String>,
     pub color: String,
     pub used_at: i64,
 }
@@ -59,7 +62,12 @@ impl ScanHit {
             id: self.id,
             name: self.name,
             icon: self.icon,
-            category: self.category,
+            category: self.category.clone(),
+            categories: if self.categories.is_empty() {
+                vec![self.category]
+            } else {
+                self.categories
+            },
             desc: self.desc,
             path: self.path,
             version: self.version,
@@ -281,6 +289,56 @@ fn finish(found: Vec<PathBuf>, icon_cache: &Path) -> Vec<ScanHit> {
     hits
 }
 
+/// 拖放专用的快速描述：只取名字与类型，不解析 .lnk、不提图标、不算大小、不读版本。
+/// 这几样都要起 PowerShell / 递归目录，串行起来要好几秒——先让卡片上墙，再后台补。
+fn describe_fast(path: &Path) -> ScanHit {
+    let raw_name = path
+        .file_stem()
+        .and_then(|n| n.to_str())
+        .unwrap_or("未知应用")
+        .to_string();
+    ScanHit {
+        id: stable_id(&path.to_string_lossy()),
+        name: raw_name.clone(),
+        path: path.to_string_lossy().to_string(),
+        version: String::new(),
+        exec: if is_launchable_file(path) {
+            path.to_string_lossy().to_string()
+        } else {
+            String::new()
+        },
+        kind: kind::detect(path),
+        size: String::new(),
+        icon: emoji_for(&guess_category(&raw_name)).to_string(),
+        desc: guess_desc(&raw_name, kind::detect(path)),
+        category: guess_category(&raw_name),
+        categories: guess_categories(&raw_name),
+        color: palette_color(&raw_name),
+        used_at: 0,
+    }
+}
+
+/// 拖放的快速扫描：展开路径后立刻返回占位卡片，重活交给后台补全命令。
+pub fn scan_paths_fast(paths: &[String], limit: usize) -> Vec<ScanHit> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for raw in paths {
+        let path = PathBuf::from(expand_tilde(raw));
+        if is_app_package(&path) || is_launchable_file(&path) {
+            found.push(path);
+        } else if path.is_dir() {
+            collect(&path, 0, &mut found, limit);
+        }
+    }
+    found.sort();
+    found.dedup();
+    found.truncate(limit);
+    found
+        .into_iter()
+        .filter(|path| !is_uninstaller(path))
+        .map(|path| describe_fast(&path))
+        .collect()
+}
+
 /// Windows：把桌面快捷方式解析成它指向的真实 exe。
 /// 拖进来的 .lnk 只是指针，卡片要显示目标应用的名字/版本/图标，而不是 *.lnk 自身。
 #[cfg(target_os = "windows")]
@@ -334,7 +392,7 @@ fn resolve_shortcut(_path: &Path) -> Option<PathBuf> {
     None
 }
 
-fn describe(path: &Path, _now: i64) -> ScanHit {
+pub fn describe(path: &Path, _now: i64) -> ScanHit {
     // 快捷方式解析成目标 exe 后再描述：名字、版本、大小、类型都取自真实应用。
     // 解析不到（目标已删除 / 非 Windows）就退回原路径，行为不变。
     let app_path = resolve_shortcut(path).unwrap_or_else(|| path.to_path_buf());
@@ -355,6 +413,7 @@ fn describe(path: &Path, _now: i64) -> ScanHit {
         size: format_size(bytes),
         icon: String::new(),
         category: guess_category(&raw_name),
+        categories: guess_categories(&raw_name),
         desc: guess_desc(&raw_name, kind::detect(&app_path)),
         color: palette_color(&raw_name),
         used_at: used_at.unwrap_or(0),
@@ -575,11 +634,40 @@ pub fn guess_category(name: &str) -> String {
     }
 }
 
+/// 与 guess_category 不同：这里返回所有命中的分类，允许一张卡同时是 AI 与影视制作。
+/// 没命中任何扩展关键词时退回 guess_category 的单值结果，保证卡片永远有标签。
+pub fn guess_categories(name: &str) -> Vec<String> {
+    let lower = name.to_lowercase();
+    const AI: &[&str] = &[
+        "ai", "gpt", "chatgpt", "openai", "claude", "copilot", "midjourney", "stable diffusion",
+        "sd", "llama", "ollama", "gemini", "sora", "runway", "pika", "heygen", "elevenlabs",
+        "cursor", "windsurf", "通义", "文心", "智谱", "deepseek", "kimi", "即梦", "可灵",
+    ];
+    const FILM: &[&str] = &[
+        "premiere", "after effects", "ae", "final cut", "resolve", "davinci", "edius",
+        "video", "cinema", "film", "imovie", "剪映", "capcut", "影视", "剪辑", "特效",
+        "blender", "c4d", "maya", "nuke", "达芬奇", "pr",
+    ];
+    let mut out: Vec<String> = Vec::new();
+    if AI.iter().any(|k| lower.contains(k)) {
+        out.push("AI".to_string());
+    }
+    if FILM.iter().any(|k| lower.contains(k)) {
+        out.push("影视制作".to_string());
+    }
+    if out.is_empty() {
+        out.push(guess_category(name));
+    }
+    out
+}
+
 fn emoji_for(category: &str) -> &'static str {
     match category {
         "开发" => "⌨️",
         "设计" => "🎨",
         "影音" => "🎬",
+        "AI" => "🤖",
+        "影视制作" => "🎞️",
         _ => "📦",
     }
 }
@@ -602,6 +690,39 @@ mod tests {
         assert_eq!(guess_category("Figma"), "设计");
         assert_eq!(guess_category("IINA Player"), "影音");
         assert_eq!(guess_category("Keka"), "工具");
+    }
+
+    #[test]
+    fn fast_scan_returns_placeholder_without_powershell() {
+        let dir = std::env::temp_dir().join(format!("wall2-fast-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let lnk = dir.join("Demo.lnk");
+        std::fs::write(&lnk, b"shortcut bytes").unwrap();
+        let hits = scan_paths_fast(&[lnk.to_string_lossy().to_string()], 10);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].name, "Demo");
+        assert!(hits[0].version.is_empty());
+        assert!(hits[0].size.is_empty());
+        assert!(!hits[0].icon.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn categories_allow_ai_and_film_at_once() {
+        // 一张卡可以同时命中 AI 与影视制作两类。
+        assert_eq!(
+            guess_categories("Runway AI Video Studio"),
+            vec!["AI".to_string(), "影视制作".to_string()]
+        );
+        assert_eq!(
+            guess_categories("剪映 AI"),
+            vec!["AI".to_string(), "影视制作".to_string()]
+        );
+        // 只命中一类时正常返回单标签。
+        assert_eq!(guess_categories("ChatGPT"), vec!["AI".to_string()]);
+        assert_eq!(guess_categories("Premiere Pro"), vec!["影视制作".to_string()]);
+        // 都没命中时退回旧的单值猜测，卡片不空着。
+        assert_eq!(guess_categories("Keka"), vec!["工具".to_string()]);
     }
 
     #[test]
@@ -699,6 +820,7 @@ mod tests {
             icon: String::new(),
             desc: "工具类桌面应用，双击就能打开。".into(),
             category: "工具".into(),
+            categories: vec!["工具".into()],
             color: "#fff".into(),
             used_at: 0,
         };

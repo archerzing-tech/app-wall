@@ -329,6 +329,40 @@ html[data-tauri] .titlebar {
   0%, 100% { box-shadow: 0 0 0 0 var(--accent-ring); }
   50% { box-shadow: 0 0 0 9px var(--accent-ring); }
 }
+/* 新卡片的「安装中」：图标先模糊占位，进度环转圈，文案显示进度，像 iOS 装 App。
+   补全完成后 is-installing 被移除，真实图标淡入、文案恢复。 */
+.card.is-installing, .row.is-installing {
+  outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+.card.is-installing .card-icon, .row.is-installing .row-icon {
+  position: relative;
+}
+.card.is-installing .card-icon > .emoji,
+.card.is-installing .card-icon > img,
+.row.is-installing .row-icon > .emoji,
+.row.is-installing .row-icon > img {
+  opacity: 0.45;
+  filter: blur(1.5px);
+  transform: scale(0.92);
+  transition: opacity 0.3s, filter 0.3s, transform 0.3s;
+}
+.install-ring {
+  position: absolute; inset: -4px; border-radius: 16px; pointer-events: none;
+  border: 2px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  border-top-color: var(--accent);
+  animation: install-spin 0.9s linear infinite;
+}
+@keyframes install-spin { to { transform: rotate(360deg); } }
+.installing-label {
+  color: var(--text-2); font-weight: 500;
+  animation: install-breathe 1.4s ease-in-out infinite;
+}
+@keyframes install-breathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .install-ring { animation-duration: 2s; }
+  .installing-label { animation: none; }
+}
 .card {
   position: relative; display: flex; flex-direction: column; padding: 18px;
   border: 1px solid var(--border); border-radius: var(--r-card); background: var(--card);
@@ -357,8 +391,7 @@ html[data-tauri] .titlebar {
 .badge {
   position: absolute; top: 11px; right: 11px; max-width: calc(100% - 74px); padding: 2px 6px;
   border-radius: 6px; background: var(--chip); color: var(--text-2); font-size: 9.5px; font-weight: 500;
-  letter-spacing: 0.02em; line-height: 1.5; overflow: hidden; white-space: nowrap;
-  text-overflow: ellipsis;
+  letter-spacing: 0.02em; line-height: 1.5; white-space: normal; text-align: right;
 }
 .badge.is-cli {
   background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent);
@@ -828,6 +861,28 @@ html[data-tauri] .titlebar {
   margin-top: 14px; padding: 11px 12px; border-radius: 10px; background: var(--sunken);
   color: var(--text-2); font-size: 12.5px; line-height: 1.75; white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+/* 详情里的多选 chip：分类与空间都可点选，一张卡同时属于多个。 */
+.chip-section {
+  margin-top: 14px;
+}
+.chip-title {
+  font-size: 11px; color: var(--text-3); margin-bottom: 8px;
+}
+.chip-list {
+  display: flex; flex-wrap: wrap; gap: 6px;
+}
+.chip {
+  padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--chip); color: var(--text-2); font-family: inherit; font-size: 11.5px;
+  line-height: 1.4; cursor: pointer; transition: background 0.14s, color 0.14s, border-color 0.14s;
+}
+.chip:hover {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+}
+.chip.is-on {
+  background: color-mix(in srgb, var(--accent) 18%, var(--chip));
+  color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
 }
 /* ---------- 15. 行内编辑 ---------- */
 .desc-edit {

@@ -96,16 +96,72 @@ async fn scan_folder(app: tauri::AppHandle, path: Option<String>) -> Result<Vec<
     Ok(hits)
 }
 
-/// 拖放进来的文件 / 文件夹 → 候选应用。
+/// 拖放进来的文件 / 文件夹 → 候选应用（快速模式）。
+/// 只解路径与名字，不碰 PowerShell / 图标 / 目录大小，毫秒级返回让卡片先上墙；
+/// 真正的名字、图标、大小由随后异步的 resolve_dropped 补全。
 #[tauri::command]
-async fn scan_dropped(app: tauri::AppHandle, paths: Vec<String>) -> Result<Vec<ScanHit>, String> {
-    let cache = store::icon_cache_dir(&app)?;
+async fn scan_dropped(paths: Vec<String>) -> Result<Vec<ScanHit>, String> {
     let hits = tauri::async_runtime::spawn_blocking(move || {
-        scan::scan_paths(&paths, scan::SCAN_LIMIT, &cache)
+        scan::scan_paths_fast(&paths, scan::SCAN_LIMIT)
     })
     .await
     .map_err(|err| format!("读取拖入内容失败：{}", err))?;
     Ok(hits)
+}
+
+/// 后台补全 drop 进来的卡片：解析快捷方式、读版本、量大小、提图标，然后按 id 写回。
+/// 用原始路径的 id 定位卡片（快速扫描时就是这个 id），解析后即使 id 要变也直接覆盖同一条。
+#[tauri::command]
+async fn resolve_dropped(app: tauri::AppHandle, hits: Vec<ScanHit>) -> Result<Wall, String> {
+    let cache = store::icon_cache_dir(&app)?;
+    let enriched = tauri::async_runtime::spawn_blocking(move || {
+        let now = sys::now_secs();
+        hits
+            .into_iter()
+            .map(|hit| {
+                let path = std::path::PathBuf::from(&hit.path);
+                let full = scan::describe(&path, now);
+                // 图标缓存 key 用原始 id（fast 扫描给的），跟卡片身份一致，
+                // 这样 refresh_icons 后续用 app.id 取图标时能命中同一份缓存。
+                let icon = icons::icon_data_url(
+                    std::path::Path::new(&full.path), &cache, &hit.id,
+                );
+                (hit.id, full, icon)
+            })
+            .collect::<Vec<_>>()
+    })
+    .await
+    .map_err(|err| format!("补全拖入内容失败：{}", err))?;
+
+    let mut wall = store::load(&app)?;
+    wall.normalize(sys::now_secs());
+    let changed = apply_enriched(&mut wall, enriched);
+    if changed {
+        store::save(&app, &wall)?;
+    }
+    Ok(wall)
+}
+
+/// 把后台补全结果写回墙：按原始 id 定位卡片，只更新展示字段，绝不改 id。
+/// id 是空间 membership 的引用键，换 id 会让卡片从空间里消失（真机踩过）。
+fn apply_enriched(wall: &mut Wall, enriched: Vec<(String, ScanHit, Option<String>)>) -> bool {
+    let mut changed = false;
+    for (orig_id, hit, icon) in enriched {
+        if let Some(entry) = wall.apps.iter_mut().find(|a| a.id == orig_id) {
+            entry.name = hit.name;
+            entry.path = hit.path;
+            entry.exec = hit.exec;
+            entry.kind = hit.kind;
+            entry.size = hit.size;
+            entry.version = hit.version;
+            entry.used_at = hit.used_at;
+            if let Some(icon) = icon {
+                entry.icon = icon;
+            }
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// 原生目录选择器。
@@ -570,6 +626,7 @@ pub fn run() {
             seed_first_run,
             scan_folder,
             scan_dropped,
+            resolve_dropped,
             pick_folder,
             launch_app,
             refresh_icons,
@@ -620,4 +677,53 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("应用墙启动失败");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Space;
+
+    fn hit(id: &str, path: &str, name: &str) -> ScanHit {
+        ScanHit {
+            id: id.into(), name: name.into(), path: path.into(), version: "1.0".into(),
+            exec: path.into(), kind: kind::AppKind::Desktop, size: "1 MB".into(),
+            icon: String::new(), category: "工具".into(),
+            categories: vec!["工具".into()], desc: String::new(), color: String::new(), used_at: 0,
+        }
+    }
+
+    #[test]
+    fn drop_enrich_keeps_id_and_space_membership() {
+        let mut wall = Wall::empty();
+        wall.apps.push(App {
+            id: "orig-lnk-id".into(), name: "Neat Download Manager.lnk".into(),
+            icon: "🧰".into(), category: "工具".into(), categories: vec!["工具".into()],
+            desc: String::new(), path: "C:/Desktop/Neat Download Manager.lnk".into(),
+            version: String::new(), exec: String::new(), kind: kind::AppKind::Desktop,
+            color: "#fff".into(), last_used: String::new(), days: 0,
+            size: String::new(), used_at: 0,
+        });
+        wall.spaces.push(Space {
+            id: "network".into(), name: "网络".into(), color: "#fff".into(),
+            items: Some(vec!["orig-lnk-id".into()]),
+        });
+
+        // 后台补全拿到解析后的 exe 路径与真实图标，但 id 换成了 exe 的 id。
+        let full = hit("exe-id", "C:/Program Files/Neat/Neat.exe", "Neat Download Manager");
+        let changed = apply_enriched(&mut wall, vec![("orig-lnk-id".into(), full, Some("data:image/png;base64,AA".into()))]);
+        assert!(changed);
+
+        let entry = wall.apps.iter().find(|a| a.id == "orig-lnk-id").expect("id 必须保留");
+        assert_eq!(entry.name, "Neat Download Manager");
+        assert_eq!(entry.path, "C:/Program Files/Neat/Neat.exe");
+        assert_eq!(entry.icon, "data:image/png;base64,AA");
+        assert_eq!(entry.version, "1.0");
+
+        // normalize 后空间引用仍然有效，卡片没被当成悬空引用清掉。
+        wall.normalize(1_700_000_000);
+        let space = wall.spaces.iter().find(|s| s.id == "network").unwrap();
+        assert!(space.items.as_ref().unwrap().contains(&"orig-lnk-id".to_string()));
+        assert!(wall.apps.iter().any(|a| a.id == "orig-lnk-id"));
+    }
 }

@@ -129,7 +129,7 @@ fn write_json_atomic<T: Serialize>(file: &std::path::Path, value: &T) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Space;
+    use crate::model::{App, Space};
 
     #[test]
     fn writes_atomically_and_round_trips() {
@@ -147,6 +147,34 @@ mod tests {
         let parsed: Wall = serde_json::from_str(&text).unwrap();
         assert_eq!(parsed.spaces.len(), 2);
         assert!(!file.with_extension("json.tmp").exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn multi_categories_round_trip_and_legacy_backfill() {
+        let dir = std::env::temp_dir().join(format!("wall2-cats-{}", std::process::id()));
+        let file = dir.join("apps.json");
+        let mut wall = Wall::empty();
+        let a = App {
+            id: "a1".into(), name: "Demo".into(), icon: String::new(),
+            category: "AI".into(), categories: vec!["AI".into(), "影视制作".into()],
+            desc: String::new(), path: "/A.app".into(), version: String::new(),
+            exec: String::new(), kind: crate::kind::AppKind::Desktop,
+            color: "#fff".into(), last_used: String::new(), days: 0,
+            size: "1 MB".into(), used_at: 0,
+        };
+        wall.apps.push(a);
+        write_wall(&file, &wall).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("categories"));
+        let parsed: Wall = serde_json::from_str(&text).unwrap();
+        assert_eq!(parsed.apps[0].categories, vec!["AI".to_string(), "影视制作".to_string()]);
+
+        // 老 apps.json 只有 category，没有 categories：读进来后 normalize 回填。
+        let legacy = r##"{"version":1,"theme":"dark","apps":[{"id":"a1","name":"Demo","icon":"","category":"影音","desc":"","path":"/A.app","version":"","exec":"","color":"#fff","lastUsed":"","days":0,"size":"1 MB","usedAt":0}],"spaces":[]}"##;
+        let mut old: Wall = serde_json::from_str(legacy).unwrap();
+        old.normalize(1_700_000_000);
+        assert_eq!(old.apps[0].categories, vec!["影音".to_string()]);
         std::fs::remove_dir_all(&dir).ok();
     }
 

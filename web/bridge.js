@@ -155,6 +155,11 @@
       throw new Error("浏览器预览拿不到拖入文件的真实路径。");
     },
 
+    async resolveDropped(hits) {
+      if (hasTauri) return invoke("resolve_dropped", { hits });
+      return null;
+    },
+
     async pickFolder() {
       if (hasTauri) return invoke("pick_folder");
       return null;

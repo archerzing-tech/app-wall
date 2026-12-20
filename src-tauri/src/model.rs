@@ -19,7 +19,12 @@ pub struct App {
     pub name: String,
     /// emoji 占位或图标 DataURL。扫描导入时总是尽力填真实图标。
     pub icon: String,
+    /// 主分类（兼容旧数据）；多分类以 categories 为准，这个字段保留为兼容快照。
     pub category: String,
+    /// 一张卡片可同时属于多个分类，例如「AI」与「影视制作」。
+    /// 老数据缺字段时由 category 回填。
+    #[serde(default)]
+    pub categories: Vec<String>,
     /// 用户资产：任何扫描都不得覆盖非空描述（规格 §3.1 关键约束）。
     pub desc: String,
     /// 安装位置：.app 包路径或 .exe 所在目录。
@@ -137,6 +142,12 @@ impl Wall {
             if app.category.trim().is_empty() {
                 app.category = "工具".to_string();
             }
+            // 老数据只有单值 category：回填到多值列表；反过来若 categories 为空也补一次。
+            if app.categories.is_empty() {
+                app.categories.push(app.category.clone());
+            }
+            // categories 非空时同步主分类为第一个，保持两个字段一致。
+            app.category = app.categories[0].clone();
             // 老数据没有 kind，或者文件后来被换掉了：路径还在时按文件头重新判定。
             // 路径已经不存在就尊重现有值，不能把用户手动标过的 CLI 又改回桌面。
             let path = Path::new(&app.path);
@@ -258,6 +269,7 @@ mod tests {
             name: "Demo".into(),
             icon: String::new(),
             category: "工具".into(),
+            categories: vec!["工具".into()],
             desc: desc.into(),
             path: path.into(),
             version: String::new(),
@@ -281,6 +293,28 @@ mod tests {
             stable_id("/Applications/A.app"),
             stable_id("/Applications/B.app")
         );
+    }
+
+    #[test]
+    fn normalize_backfills_and_preserves_multi_categories() {
+        let now = 1_700_000_000;
+        let mut wall = Wall::empty();
+        // 老数据：只有单值 category。
+        let mut old = app("a1", "/A.app", "");
+        old.category = "影音".into();
+        old.categories = vec![];
+        wall.apps.push(old);
+        // 新数据：一张卡同时属于 AI 与影视制作。
+        let mut multi = app("a2", "/B.app", "");
+        multi.categories = vec!["AI".into(), "影视制作".into()];
+        multi.category = "AI".into();
+        wall.apps.push(multi);
+        wall.normalize(now);
+        let a1 = wall.apps.iter().find(|a| a.id == "a1").unwrap();
+        assert_eq!(a1.categories, vec!["影音".to_string()]);
+        let a2 = wall.apps.iter().find(|a| a.id == "a2").unwrap();
+        assert_eq!(a2.categories, vec!["AI".to_string(), "影视制作".to_string()]);
+        assert_eq!(a2.category, "AI");
     }
 
     #[test]
